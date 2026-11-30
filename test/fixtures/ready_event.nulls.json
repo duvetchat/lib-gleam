@@ -7,6 +7,8 @@
     "avatar": null,
     "banner": null,
     "custom": "s-string",
+    "status_text": null,
+    "status_emoji": null,
     "flags": 2,
     "badges": 2,
     "is_bot": false,
@@ -21,6 +23,7 @@
   "last_msg_rooms": {},
   "unread_convs": [],
   "last_read_convs": {},
+  "last_msg_convs": {},
   "active_calls": [],
   "ice_servers": []
 }

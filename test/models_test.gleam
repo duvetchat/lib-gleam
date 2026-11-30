@@ -310,7 +310,6 @@ pub fn direct_message_parses_test() {
   let author = ["author_id"]
   parses("message_response", author, conversation.direct_message_from_json)
   parses("dm_message_create", author, conversation.direct_message_from_json)
-  parses("dm_message_update", author, conversation.direct_message_from_json)
   // A conversation's thread has a room's thread's shape.
   parses("thread_message", author, conversation.direct_message_from_json)
 }
@@ -771,7 +770,8 @@ fn events_table() -> List(#(String, String, List(String))) {
     #("CONVERSATION_MEMBER_ADD", "conversation_member_add_event", []),
     #("CONVERSATION_MEMBER_REMOVE", "conversation_member_remove_event", []),
     #("DM_MESSAGE_CREATE", "dm_message_create", ["author_id"]),
-    #("DM_MESSAGE_UPDATE", "dm_message_update", ["author_id"]),
+    // An API from before end-to-end encryption sends the message.
+    #("DM_MESSAGE_UPDATE", "dm_message_create", ["author_id"]),
     #("DM_MESSAGE_DELETE", "dm_message_delete_event", []),
     #("DM_REACTION_ADD", "dm_reaction_add_event", []),
     #("DM_REACTION_REMOVE", "dm_reaction_remove_event", []),
@@ -1539,12 +1539,11 @@ pub fn space_create_room_read_states_test() {
   let full =
     dispatch("SPACE_CREATE", fixtures.load("space_create_event", "full"))
   let assert envelope.SpaceCreateEvent(created) = full
-  let assert Ok(state) =
-    dict.get(created.read_states, "12020202-0202-7002-8002-020202020202")
+  let assert [#(_, state)] = dict.to_list(created.read_states)
   should.equal(#(state.unread, state.last_read, state.last_msg), #(
     True,
-    Some("10020202-0202-7002-8002-020202020202"),
-    Some("11020202-0202-7002-8002-020202020202"),
+    Some("s-string"),
+    Some("s-string"),
   ))
   let nulls =
     dispatch("SPACE_CREATE", fixtures.load("space_create_event", "nulls"))
@@ -1553,11 +1552,12 @@ pub fn space_create_room_read_states_test() {
 }
 
 pub fn room_create_carries_the_rooms_read_state_test() {
-  let full = dispatch("ROOM_CREATE", fixtures.load("room", "full"))
+  let full = dispatch("ROOM_CREATE", fixtures.load("room_create_event", "full"))
   let assert envelope.RoomCreateEvent(room) = full
   let assert Some(read_state) = room.read_state
   should.be_true(read_state.unread)
-  let nulls = dispatch("ROOM_CREATE", fixtures.load("room", "nulls"))
+  let nulls =
+    dispatch("ROOM_CREATE", fixtures.load("room_create_event", "nulls"))
   let assert envelope.RoomCreateEvent(plain) = nulls
   should.equal(plain.read_state, None)
 }
@@ -1742,7 +1742,7 @@ pub fn space_create_voice_room_states_test() {
   let assert Some(states) = created.voice_states
   let assert [state] = states
   should.equal(#(state.muted, state.camera, state.version), #(True, True, 2))
-  should.equal(state.watching, ["11020202-0202-7002-8002-020202020202"])
+  should.equal(state.watching, ["12020202-0202-7002-8002-020202020202"])
   let nulls =
     dispatch("SPACE_CREATE", fixtures.load("space_create_event", "nulls"))
   let assert envelope.SpaceCreateEvent(empty) = nulls

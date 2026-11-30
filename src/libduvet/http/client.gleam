@@ -1,3 +1,4 @@
+import gleam/erlang/process
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import libduvet/api_router
@@ -29,7 +30,31 @@ pub fn new(
   session_token: String,
   timeout_ms: Int,
 ) -> RestClient {
-  built(transport, router, token, session_token, timeout_ms, core.Session)
+  built(transport, router, token, session_token, timeout_ms, core.Session, None)
+}
+
+/// A client for the API, as [new] makes one, that says what the app is:
+/// [duvet_client] (`android/1.1.0`) goes as `X-Duvet-Client` with every
+/// request, renewals included, and as `client` in each gateway identify
+/// (Dart's `RestClient(duvetClient:)`). The API takes end-to-end encryption's
+/// routes, and a conversation's, only from a client whose version has it.
+pub fn new_with_duvet_client(
+  transport: transport.Transport,
+  router: api_router.ApiRouter,
+  token: String,
+  session_token: String,
+  timeout_ms: Int,
+  duvet_client: String,
+) -> RestClient {
+  built(
+    transport,
+    router,
+    token,
+    session_token,
+    timeout_ms,
+    core.Session,
+    Some(duvet_client),
+  )
 }
 
 /// A client for a bot: its token goes as `Authorization: Bot <token>`, and a
@@ -40,7 +65,7 @@ pub fn new_bot(
   token: String,
   timeout_ms: Int,
 ) -> RestClient {
-  built(transport, router, token, "", timeout_ms, core.Bot)
+  built(transport, router, token, "", timeout_ms, core.Bot, None)
 }
 
 fn built(
@@ -50,9 +75,18 @@ fn built(
   session_token: String,
   timeout_ms: Int,
   auth: core.AuthMode,
+  duvet_client: Option(String),
 ) -> RestClient {
   let core =
-    core.start(transport, router, token, session_token, timeout_ms, auth)
+    core.start(
+      transport,
+      router,
+      token,
+      session_token,
+      timeout_ms,
+      auth,
+      duvet_client,
+    )
   let ack_meta = core.default_meta(core)
   let room_acks =
     ack.start(fn(key, message_id) {
@@ -92,6 +126,13 @@ pub fn commands_cache(client: RestClient) -> commands.Cache {
   client.commands
 }
 
+/// What the app is, as [new_with_duvet_client] named it (Dart's
+/// `duvetClient`); none, as by default, sends neither the header nor the
+/// identify's `client`.
+pub fn duvet_client(client: RestClient) -> Option(String) {
+  client.core.duvet_client
+}
+
 pub fn router(client: RestClient) -> api_router.ApiRouter {
   client.core.router
 }
@@ -105,6 +146,17 @@ pub fn request(
   meta: core.Meta(a),
 ) -> Result(transport.Response, DuvetError) {
   core.request(client.core, method, path, action, body, meta)
+}
+
+/// The file at a URL the API signed, with none of the app's headers: see
+/// `core.signed_file`.
+pub fn signed_file(
+  client: RestClient,
+  url: String,
+  on_receive: Option(fn(Int, Int) -> Nil),
+  abort: Option(process.Subject(a)),
+) -> Result(BitArray, DuvetError) {
+  core.signed_file(client.core, url, on_receive, abort)
 }
 
 pub fn default_meta(client: RestClient) -> core.Meta(a) {

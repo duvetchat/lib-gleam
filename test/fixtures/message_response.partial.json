@@ -26,8 +26,13 @@
     "started_at": "2026-10-22T10:00:00.123456789Z",
     "ended_at": "2026-10-22T10:00:00.123456789Z"
   },
+  "history_share": {
+    "to_user_id": "11020202-0202-7002-8002-020202020202",
+    "range": "s-string"
+  },
   "type": 2,
   "sticker_attachment_id": null,
+  "default_sticker_id": null,
   "user": {
     "id": "11020202-0202-7002-8002-020202020202",
     "username": "s-string",
@@ -41,7 +46,9 @@
     "deleted_at": null,
     "is_bot": false,
     "flags": 2,
-    "badges": 2
+    "badges": 2,
+    "status_text": null,
+    "status_emoji": null
   },
   "member_alias": null,
   "referenced_message": {

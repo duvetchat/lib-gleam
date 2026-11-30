@@ -3,6 +3,9 @@
   "user_id": "10020202-0202-7002-8002-020202020202",
   "member_id": "10020202-0202-7002-8002-020202020202",
   "status_id": 2,
+  "client_status": {
+    "s-string": 2
+  },
   "user": {
     "id": "11020202-0202-7002-8002-020202020202",
     "username": "s-string",
@@ -16,6 +19,8 @@
     "deleted_at": "2026-10-22T10:00:00.123456789Z",
     "is_bot": true,
     "flags": 2,
-    "badges": 2
+    "badges": 2,
+    "status_text": "s-string",
+    "status_emoji": "s-string"
   }
 }

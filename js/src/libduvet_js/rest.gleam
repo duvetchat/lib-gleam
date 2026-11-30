@@ -8,6 +8,7 @@ import gleam/float
 import gleam/int
 import gleam/javascript/promise.{type Promise}
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/time/duration
 import gleam/time/timestamp.{type Timestamp}
@@ -52,6 +53,7 @@ pub opaque type RestClient {
     tokens: Cell(#(String, String)),
     refreshing: Cell(Option(Promise(Result(SignIn, DuvetError)))),
     commands: Cell(Dict(String, #(Timestamp, models.SpaceCommands))),
+    duvet_client: Option(String),
   )
 }
 
@@ -61,7 +63,29 @@ pub fn new(
   session_token: String,
   timeout_ms: Int,
 ) -> RestClient {
-  built(router, token, session_token, timeout_ms, core.Session)
+  built(router, token, session_token, timeout_ms, core.Session, None)
+}
+
+/// A client that says what the app is, as `client.new_with_duvet_client`.
+pub fn new_with_duvet_client(
+  router: api_router.ApiRouter,
+  token: String,
+  session_token: String,
+  timeout_ms: Int,
+  duvet_client: String,
+) -> RestClient {
+  built(
+    router,
+    token,
+    session_token,
+    timeout_ms,
+    core.Session,
+    Some(duvet_client),
+  )
+}
+
+pub fn duvet_client(client: RestClient) -> Option(String) {
+  client.duvet_client
 }
 
 pub fn new_bot(
@@ -69,7 +93,7 @@ pub fn new_bot(
   token: String,
   timeout_ms: Int,
 ) -> RestClient {
-  built(router, token, "", timeout_ms, core.Bot)
+  built(router, token, "", timeout_ms, core.Bot, None)
 }
 
 fn built(
@@ -78,8 +102,10 @@ fn built(
   session_token: String,
   timeout_ms: Int,
   auth: core.AuthMode,
+  duvet_client: Option(String),
 ) -> RestClient {
   RestClient(
+    duvet_client: duvet_client,
     router: router,
     auth: auth,
     timeout_ms: timeout_ms,
@@ -117,6 +143,7 @@ pub fn default_meta(client: RestClient) -> core.Meta(a) {
     timeout: client.timeout_ms,
     on_progress: None,
     abort: None,
+    root: False,
   )
 }
 
@@ -190,6 +217,8 @@ fn send_once(
       body,
       meta.query,
       client.auth,
+      root: meta.root,
+      duvet_client: client.duvet_client,
     )
   exchange(
     built.method,
@@ -227,6 +256,7 @@ fn renew(
             action: "refresh session",
             status_code: 401,
             body: None,
+            retry_after: None,
           )),
         ),
       )
@@ -269,10 +299,14 @@ fn refresh_with_retries(
   attempt: Int,
 ) -> Promise(Result(transport.Response, DuvetError)) {
   let url = api_router.url_from_path(client.router, "/api/auth/refresh", [])
-  let headers = case session_token(client) {
-    "" -> []
-    value -> [#("X-Session-Token", value)]
-  }
+  let headers =
+    list.append(
+      case session_token(client) {
+        "" -> []
+        value -> [#("X-Session-Token", value)]
+      },
+      core.client_header(client.duvet_client),
+    )
   use outcome <- promise.await(
     exchange("POST", url, headers, [], client.timeout_ms, None)
     |> promise.map(from_send),
@@ -310,10 +344,18 @@ fn finish_refresh(
   response: transport.Response,
 ) -> Result(SignIn, DuvetError) {
   let body = core.body_text(response)
+  let retry_after = error.retry_after_of(response.headers)
   case response.status {
     401 | 403 -> {
       set(client.tokens, #("", ""))
-      Error(error.auth("refresh session", response.status, body))
+      Error(
+        error.AuthError(error.AuthFailure(
+          action: "refresh session",
+          status_code: response.status,
+          body: Some(body),
+          retry_after: retry_after,
+        )),
+      )
     }
     status if status >= 200 && status < 300 ->
       case parse_frame(body) {
@@ -329,7 +371,16 @@ fn finish_refresh(
           Ok(sign_in)
         }
       }
-    status -> Error(error.api("refresh session", status, body))
+    status ->
+      Error(
+        error.ApiError(error.ApiFailure(
+          action: "refresh session",
+          status_code: status,
+          body: Some(body),
+          retry_after: retry_after,
+          refusal: error.Refused,
+        )),
+      )
   }
 }
 

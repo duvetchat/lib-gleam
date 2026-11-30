@@ -19,6 +19,8 @@
     "deleted_at": null,
     "is_bot": false,
     "flags": 2,
-    "badges": 2
+    "badges": 2,
+    "status_text": null,
+    "status_emoji": null
   }
 }

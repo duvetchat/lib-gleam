@@ -138,7 +138,7 @@ test("logging in keeps the tokens; logging out forgets them", async () => {
 
   const signIn = await client.logIn("me@example.com", "pw");
 
-  expect(signIn).toEqual({ token: "access", sessionToken: "refresh" });
+  expect(signIn).toEqual({ token: "access", sessionToken: "refresh", deviceChallenge: null });
   expect(client.token).toBe("access");
   expect(JSON.parse(textOf(seen[0]!))).toEqual({ email: "me@example.com", password: "pw" });
 

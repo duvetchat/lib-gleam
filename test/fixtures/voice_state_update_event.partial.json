@@ -6,5 +6,7 @@
   "deafened": false,
   "screen_sharing": false,
   "camera": false,
-  "version": 2
+  "version": 2,
+  "server_muted": false,
+  "server_deafened": false
 }

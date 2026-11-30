@@ -28,14 +28,17 @@ pub type ExchangeError {
   Network(String)
 }
 
-/// Performs one exchange. Reports the bytes of the request body sent and of
-/// the answer received so far through the callback, which is how the caller's
-/// idle timeout follows progress.
+/// Performs one exchange. Reports the bytes of the request body sent so far
+/// through the first callback, and the answer's bytes received so far with
+/// its length (-1 when it doesn't say) through the second, once its head
+/// comes and after each piece: that's how the caller's idle timeout follows
+/// progress, and how a download reports its own.
 ///
 /// The real transport blocks: the caller runs it in a process it can kill to
 /// abort the exchange, which closes the connection.
 pub type Transport =
-  fn(Request, fn(Int) -> Nil, fn() -> Nil) -> Result(Response, ExchangeError)
+  fn(Request, fn(Int) -> Nil, fn(Int, Int) -> Nil) ->
+    Result(Response, ExchangeError)
 
 /// The bytes of the request body sent so far.
 /// Any progress at all, response bytes included: it resets the idle
@@ -60,7 +63,11 @@ pub fn header(response: Response, name: String) -> Result(String, Nil) {
 /// the caller's own timer, so a stuck exchange can't outlive it if the caller
 /// is killed at an awkward moment.
 pub fn hackney(timeout_ms: Int) -> Transport {
-  fn(request: Request, on_progress: fn(Int) -> Nil, on_activity: fn() -> Nil) {
+  fn(
+    request: Request,
+    on_progress: fn(Int) -> Nil,
+    on_activity: fn(Int, Int) -> Nil,
+  ) {
     ffi_request(
       request.method,
       request.url,
@@ -85,5 +92,5 @@ fn ffi_request(
   pieces: List(BitArray),
   timeout: Int,
   on_progress: fn(Int) -> Nil,
-  on_activity: fn() -> Nil,
+  on_activity: fn(Int, Int) -> Nil,
 ) -> Result(#(Int, List(#(String, String)), BitArray), ExchangeError)
