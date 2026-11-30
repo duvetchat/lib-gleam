@@ -1,7 +1,9 @@
+import gleam/dict
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import libduvet/model/conversation
 import libduvet/model/decoding
+import libduvet/model/e2e
 import libduvet/model/event
 import libduvet/model/message
 import libduvet/model/ready
@@ -83,6 +85,27 @@ pub type GatewayEventPayload {
   DMRecordingStartedEvent(data: event.DMTypingEvent)
   TeamInviteCreatedEvent(data: rest.TeamInvite)
   StorageTransferUpdatedEvent(data: rest.StorageTransfer)
+  // End-to-end encryption's, which a gateway sends only to a client that has
+  // it (`client.new_with_duvet_client`), and a device's only to the
+  // connections that identified with it.
+  MlsCommitPayloadEvent(data: e2e.MlsCommitEvent)
+  MlsWelcomePayloadEvent(data: e2e.MlsWelcomeEvent)
+  MlsProposalPayloadEvent(data: e2e.MlsProposalEvent)
+  /// DM_MESSAGE_UPDATE of an encrypted message: its edit's entry. An API
+  /// before end-to-end encryption sends the message, a
+  /// [DMMessageUpdatedEvent].
+  DMMessageEditedEvent(data: e2e.DMMessageUpdateEvent)
+  DeviceMessagePayloadEvent(data: e2e.DeviceMessageEvent)
+  KeyPackagesLowPayloadEvent(data: e2e.KeyPackagesLowEvent)
+  /// DEVICE_ADD: a device of the user's, to every session of theirs: one they
+  /// registered, and each one a device list lists as it takes the current
+  /// one's place.
+  DeviceAddedEvent(data: e2e.UserDevice)
+  DeviceRemovedEvent(data: e2e.DeviceRemoveEvent)
+  IdentityUpdatedEvent(data: e2e.IdentityUpdateEvent)
+  /// HISTORY_SHARE_CREATE: a package its sender completed, to its recipient's
+  /// sessions alone.
+  HistoryShareCreatedEvent(data: e2e.HistoryShare)
   /// An event this package doesn't parse: its type and data as they came.
   UnknownEvent(type_: String, raw_data: Option(decoding.Object))
 }
@@ -233,8 +256,6 @@ fn parse_event(type_: String, data: decoding.Object) -> GatewayEventPayload {
       ))
     "DM_MESSAGE_CREATE" ->
       DMMessageCreatedEvent(conversation.direct_message_from_json(data))
-    "DM_MESSAGE_UPDATE" ->
-      DMMessageUpdatedEvent(conversation.direct_message_from_json(data))
     "DM_MESSAGE_DELETE" ->
       DMMessageDeletedEvent(event.dm_message_delete_from_json(data))
     "DM_MESSAGE_PIN_UPDATE" ->
@@ -259,6 +280,31 @@ fn parse_event(type_: String, data: decoding.Object) -> GatewayEventPayload {
       TeamInviteCreatedEvent(rest.team_invite_from_json(data))
     "STORAGE_TRANSFER_UPDATE" ->
       StorageTransferUpdatedEvent(rest.storage_transfer_from_json(data))
+    // End-to-end encryption's; DM_MESSAGE_UPDATE's encrypted edit is its
+    // entry, and an API before end-to-end encryption sends the message.
+    "DM_MESSAGE_UPDATE" ->
+      case dict.has_key(data, "entry") {
+        True ->
+          DMMessageEditedEvent(e2e.dm_message_update_event_from_json(data))
+        False ->
+          DMMessageUpdatedEvent(conversation.direct_message_from_json(data))
+      }
+    "MLS_COMMIT" -> MlsCommitPayloadEvent(e2e.mls_commit_event_from_json(data))
+    "MLS_WELCOME" ->
+      MlsWelcomePayloadEvent(e2e.mls_welcome_event_from_json(data))
+    "MLS_PROPOSAL" ->
+      MlsProposalPayloadEvent(e2e.mls_proposal_event_from_json(data))
+    "DEVICE_MESSAGE" ->
+      DeviceMessagePayloadEvent(e2e.device_message_event_from_json(data))
+    "KEY_PACKAGES_LOW" ->
+      KeyPackagesLowPayloadEvent(e2e.key_packages_low_event_from_json(data))
+    "DEVICE_ADD" -> DeviceAddedEvent(e2e.user_device_from_json(data))
+    "DEVICE_REMOVE" ->
+      DeviceRemovedEvent(e2e.device_remove_event_from_json(data))
+    "IDENTITY_UPDATE" ->
+      IdentityUpdatedEvent(e2e.identity_update_event_from_json(data))
+    "HISTORY_SHARE_CREATE" ->
+      HistoryShareCreatedEvent(e2e.history_share_from_json(data))
     _ -> UnknownEvent(type_, Some(data))
   }
 }

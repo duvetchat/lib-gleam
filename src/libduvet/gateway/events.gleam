@@ -6,6 +6,7 @@ import libduvet/gateway/feed.{
   type FeedMessage, type GatewayConnectFailure, type GatewayConnectionState,
   Closed, ConnectFailed, Payload, Resumed, StateChanged,
 }
+import libduvet/model/e2e
 import libduvet/model/envelope
 import libduvet/model/event
 import libduvet/model/ready
@@ -120,6 +121,133 @@ pub fn await_voice_state_update(
   await_matching(listener, timeout_ms, fn(message) {
     case message {
       Payload(envelope.VoiceStateUpdatedEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+// End-to-end encryption's, which a gateway sends only to a client that has
+// it (`client.new_with_duvet_client`), and a device's only to the connections
+// that identified with it.
+
+/// DM_MESSAGE_UPDATE of an encrypted message: its edit's entry. An API
+/// before end-to-end encryption sends the message, a
+/// `DMMessageUpdatedEvent`.
+pub fn await_dm_edit(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.DMMessageUpdateEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.DMMessageEditedEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_mls_commit(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.MlsCommitEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.MlsCommitPayloadEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_mls_welcome(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.MlsWelcomeEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.MlsWelcomePayloadEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_mls_proposal(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.MlsProposalEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.MlsProposalPayloadEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_device_message(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.DeviceMessageEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.DeviceMessagePayloadEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_key_packages_low(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.KeyPackagesLowEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.KeyPackagesLowPayloadEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_device_add(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.UserDevice, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.DeviceAddedEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_device_remove(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.DeviceRemoveEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.DeviceRemovedEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_identity_update(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.IdentityUpdateEvent, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.IdentityUpdatedEvent(data)) -> Ok(data)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+pub fn await_history_share_create(
+  listener: Listener,
+  timeout_ms: Int,
+) -> Result(e2e.HistoryShare, Nil) {
+  await_matching(listener, timeout_ms, fn(message) {
+    case message {
+      Payload(envelope.HistoryShareCreatedEvent(data)) -> Ok(data)
       _ -> Error(Nil)
     }
   })

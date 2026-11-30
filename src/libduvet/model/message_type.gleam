@@ -16,6 +16,11 @@ pub const pin_notice = MessageType(2)
 /// call and when.
 pub const call = MessageType(3)
 
+/// A conversation's notice that its author shared its history with another
+/// member: no content, and `DirectMessage.history_share` says with whom and
+/// how far back.
+pub const history_share = MessageType(4)
+
 pub fn from_int(value: Int) -> MessageType {
   MessageType(value)
 }

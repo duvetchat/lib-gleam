@@ -770,8 +770,7 @@ fn events_table() -> List(#(String, String, List(String))) {
     #("CONVERSATION_MEMBER_ADD", "conversation_member_add_event", []),
     #("CONVERSATION_MEMBER_REMOVE", "conversation_member_remove_event", []),
     #("DM_MESSAGE_CREATE", "dm_message_create", ["author_id"]),
-    // An API from before end-to-end encryption sends the message.
-    #("DM_MESSAGE_UPDATE", "dm_message_create", ["author_id"]),
+    #("DM_MESSAGE_UPDATE", "dm_message_edit_event", []),
     #("DM_MESSAGE_DELETE", "dm_message_delete_event", []),
     #("DM_REACTION_ADD", "dm_reaction_add_event", []),
     #("DM_REACTION_REMOVE", "dm_reaction_remove_event", []),
@@ -793,6 +792,17 @@ fn events_table() -> List(#(String, String, List(String))) {
     #("TEAM_INVITE_CREATE", "team_invite_create_event", []),
     #("VOICE_VIDEO_REFUSED", "voice_video_refused_event", []),
     #("STORAGE_TRANSFER_UPDATE", "storage_transfer_update_event", []),
+    // End-to-end encryption's.
+    #("MLS_COMMIT", "mls_commit_event", []),
+    // The API's MlsProposal is MlsCommit.
+    #("MLS_PROPOSAL", "mls_commit_event", []),
+    #("MLS_WELCOME", "mls_welcome_event", []),
+    #("DEVICE_MESSAGE", "device_message_event", []),
+    #("KEY_PACKAGES_LOW", "key_packages_low_event", []),
+    #("DEVICE_ADD", "device_add_event", []),
+    #("DEVICE_REMOVE", "device_remove_event", []),
+    #("IDENTITY_UPDATE", "identity_update_event", []),
+    #("HISTORY_SHARE_CREATE", "history_share_create_event", []),
   ]
 }
 
