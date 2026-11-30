@@ -21,6 +21,32 @@ Dart throws; Gleam answers `Result(a, DuvetError)` ([`libduvet/error`](src/libdu
   Dart.
 - `DuvetApiException.reasonPhrase` has no counterpart: the transport reports a
   status, not a status line.
+- `DuvetApiException.retryAfter` → `ApiFailure.retry_after` and
+  `AuthFailure.retry_after`, in whole seconds (`error.retry_after`);
+  `retryAfterOf` → `error.retry_after_of`.
+- The subtypes of `DuvetApiException` that end-to-end encryption and an
+  account's deletion tell apart are the failure's `refusal`
+  (`error.refusal`): `DuvetUpdateRequiredException` → `UpdateRequired`,
+  `DuvetPausedException` → `Paused` (its wait in `retry_after`, 60 when the
+  answer didn't say), `DuvetStaleMessageException` → `StaleMessage`,
+  `DuvetEpochTakenException` → `EpochTaken`, `DuvetIdentityChangedException`
+  → `IdentityChanged`, `DuvetDeviceListChangedException` →
+  `DeviceListChanged`, `DuvetCommitRefusedException` → `CommitRefused`,
+  `DuvetAccountOwnsPlacesException` → `AccountOwnsPlaces` (`OwnedPlace`s),
+  `DuvetStatementsNeededException` → `StatementsNeeded` and
+  `DuvetLeaveRefusedException` → `LeaveRefused`. Any other refusal is
+  `Refused`. A `LeaveRefused` from a 403 is an `ApiError`, as Dart's exception
+  isn't a `DuvetAuthException`.
+- `DuvetMalformedAnswerException` → `DuvetError.MalformedAnswer`, its `cause`
+  a string: the decoder's panic, which [`http/answer`](src/libduvet/http/answer.gleam)
+  catches, or that the answer isn't JSON.
+- Dart's debug-only asserts are checks here, with nothing sent:
+  `update_space`'s `default_notifications` other than all or mentions,
+  `set_member_voice` with a room and a disconnect, and an encrypted message
+  with both stickers are `InvalidArgument`s, as Dart's `ArgumentError`s are. A
+  room message with both stickers is sent, and the API refuses it with a 400,
+  as a release build of Dart does; so is a `CommandUse` naming a group without
+  its subcommand (`rest.command_use_is_whole` says whether one is whole).
 
 ## Bots
 
@@ -65,13 +91,30 @@ before the events it needs.
   it isn't waiting for, so use one listener per kind (the gateway and voice
   tests do).
 
+## End-to-end encryption
+
+`E2eApi(api)` is the module [`libduvet/http/e2e`](src/libduvet/http/e2e.gleam),
+whose functions take the `RestClient` first; its types are in
+[`libduvet/model/e2e`](src/libduvet/model/e2e.gleam), but for
+`ConversationGroup` and `ShareNotice`, which are `model/conversation`'s (the
+module `model/e2e` imports). Dart's subclasses are flattened: a `Device` has a
+`UserDevice`'s fields and `current`, and a `MemberAdded` holds its
+`ConversationMember` in `member`. `identity_upload`, `encrypted_message` and
+`commit_entries` build the values whose Dart constructors have defaults.
+
+`RestClient(duvetClient:)` is `client.new_with_duvet_client`, and
+`identifyDevice` is `with_identify_device` on a gateway client's or a
+manager's config.
+
 ## Files and multipart
 
 The Dart package reads files (`dart:io` `File`) and sends them. Gleam has no
 file API in its standard library, and the app already has the bytes: every
 endpoint that took a `File` takes a
 [`multipart.FilePart`](src/libduvet/http/multipart.gleam) with the field name,
-the bytes and the filename. The media type is still chosen from the filename
+the bytes and the filename. `request(bytes:)` is a `core.BytesBody`, and a
+form's list values are a `core.FormBody`'s `values`, each its field repeated as
+Dart sends them. The media type is still chosen from the filename
 exactly as Dart chooses it (including `voice-note.webm` being audio), and the
 multipart encoding is byte-for-byte the format Dart's `http` package writes.
 
@@ -83,6 +126,11 @@ or `[]` standing in for the default. Call sites spell them out.
 
 ## Models
 
+- A Dart record is a Gleam type: `banUser`'s `({SpaceBan ban, bool created})`
+  is `methods.BanAnswer`.
+- `DefaultStickerFormat` is a custom type (`Svg`, `Webp`, `Still`), and
+  `DefaultStickerManifest.sticker(id)` and `DefaultStickerThemeFiles.of(dark:)`
+  are `default_sticker.sticker` and `default_sticker.theme_file`.
 - `DateTime` → `gleam/time/timestamp.Timestamp`. Parsing keeps microseconds and
   drops finer precision, as Dart does; formatting matches
   `DateTime.toUtc().toIso8601String()` (three fractional digits when the
@@ -113,7 +161,10 @@ or `[]` standing in for the default. Call sites spell them out.
 
 - REST: hackney. A request runs in a process of its own; the caller's idle
   timeout and abort kill it, which closes the connection. Uploads go in 64 KiB
-  pieces with progress, and the body's length is sent explicitly.
+  pieces with progress, and the body's length is sent explicitly. A
+  `transport.Transport` reports the answer's bytes as they come, with its
+  length (-1 when it doesn't say), which a signed download's progress passes
+  on (Dart's `sendWithin(onReceiveProgress:)`).
 - WebSocket: Gun, in [`src/duvet_network_ffi.erl`](src/duvet_network_ffi.erl).
   Hackney's active mode drops the frames that precede a close frame in the same
   read, which the gateway's bursts (a replay, a heartbeat ack and a close) can
