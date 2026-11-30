@@ -1,4 +1,3 @@
-import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -333,19 +332,22 @@ pub fn ban_user(
     Some(text) if text != "" -> json_body([#("reason", json.string(text))])
     _ -> core.NoBody
   }
-  use response <- result.try(client.request(
+  client.request(
     client,
     "PUT",
     "/api/spaces/" <> space_id <> "/bans/" <> user_id,
     "ban user",
     body,
     client_default_meta(client),
-  ))
-  use object <- result.map(core.decode_map(response))
-  BanAnswer(
-    ban: rest.space_ban_from_json(object),
-    created: response.status == 201,
   )
+  |> result.try(fn(response) {
+    result.map(core.decode_map(response), fn(object) {
+      BanAnswer(
+        ban: rest.space_ban_from_json(object),
+        created: response.status == 201,
+      )
+    })
+  })
 }
 
 /// Lifts [user_id]'s ban from the space (needs Ban Members): they can join it
@@ -424,10 +426,8 @@ pub fn set_member_voice(
   room_id room_id: Option(String),
   disconnect disconnect: Bool,
 ) -> Result(space.GatewayMember, DuvetError) {
-  use <- bool.guard(
-    room_id != None && disconnect,
-    Error(error.InvalidArgument("a member is moved to roomId or disconnected")),
-  )
+  let both = room_id != None && disconnect
+  use <- refuse_when(both, "a member is moved to roomId or disconnected")
   request_model(
     client,
     "PATCH",
@@ -468,16 +468,12 @@ pub fn update_space(
   default_notifications default_notifications: Option(NotificationLevel),
   on_progress on_progress: Option(fn(Int, Int) -> Nil),
 ) -> Result(decoding.Object, DuvetError) {
-  use <- bool.guard(
-    case default_notifications {
-      Some(level) ->
-        level != notification_level.all && level != notification_level.mentions
-      None -> False
-    },
-    Error(error.InvalidArgument(
-      "defaultNotifications must be all (0) or mentions (1)",
-    )),
-  )
+  let refused = case default_notifications {
+    Some(level) ->
+      level != notification_level.all && level != notification_level.mentions
+    None -> False
+  }
+  use <- refuse_when(refused, "defaultNotifications must be all or mentions")
   let path = "/api/spaces/" <> space_id
   let meta = with_progress(client_default_meta(client), on_progress)
   let multipart_body =
@@ -1139,15 +1135,15 @@ pub fn resign_attachment(
   client: client.RestClient,
   attachment_id: String,
 ) -> Result(String, DuvetError) {
-  use object <- result.try(request_map(
+  request_map(
     client,
     "POST",
     "/attachments/" <> api_router.encode_component(attachment_id) <> "/resign",
     "resign attachment",
     core.NoBody,
     core.with_root(client_default_meta(client)),
-  ))
-  Ok(decoding.string(object, "url"))
+  )
+  |> result.map(fn(object) { decoding.string(object, "url") })
 }
 
 /// Tells the room the user is typing. Failures are ignored.
@@ -2497,46 +2493,48 @@ pub fn delete_account(
   statements statements: List(rest.AccountLeaveStatement),
 ) -> Result(Nil, DuvetError) {
   let action = "delete account"
-  let sent =
-    request_void(
-      client,
-      "DELETE",
-      "/api/users/@me",
-      action,
-      json_body([
-        #("password", json.string(password)),
-        #(
-          "statements",
-          json.array(statements, fn(statement) {
-            json.object([
-              #("conversation_id", json.string(statement.conversation_id)),
-              #("statement", json.string(statement.statement)),
-            ])
-          }),
-        ),
-      ]),
-      client_default_meta(client),
-    )
-  case sent {
-    // A group that holds no leaf of the session's device is a 403 naming it.
-    Error(error.AuthError(failure)) ->
-      case core.refusal(action, 400, option.unwrap(failure.body, ""), None) {
+  request_void(
+    client,
+    "DELETE",
+    "/api/users/@me",
+    action,
+    json_body([
+      #("password", json.string(password)),
+      #(
+        "statements",
+        json.array(statements, fn(statement) {
+          json.object([
+            #("conversation_id", json.string(statement.conversation_id)),
+            #("statement", json.string(statement.statement)),
+          ])
+        }),
+      ),
+    ]),
+    client_default_meta(client),
+  )
+  |> result.map_error(leave_refused(action, _))
+}
+
+/// A group that holds no leaf of the session's device is a 403 naming it:
+/// `error.LeaveRefused`, as a 400 refusing the statement is.
+fn leave_refused(action: String, failure: DuvetError) -> DuvetError {
+  case failure {
+    error.AuthError(auth) ->
+      case core.refusal(action, 400, option.unwrap(auth.body, ""), None) {
         error.ApiError(error.ApiFailure(
           refusal: error.LeaveRefused(..) as refusal,
           ..,
         )) ->
-          Error(
-            error.ApiError(error.ApiFailure(
-              action: action,
-              status_code: failure.status_code,
-              body: failure.body,
-              retry_after: failure.retry_after,
-              refusal: refusal,
-            )),
-          )
-        _ -> sent
+          error.ApiError(error.ApiFailure(
+            action: action,
+            status_code: auth.status_code,
+            body: auth.body,
+            retry_after: auth.retry_after,
+            refusal: refusal,
+          ))
+        _ -> failure
       }
-    _ -> sent
+    _ -> failure
   }
 }
 
@@ -3435,6 +3433,19 @@ fn files_from(files: List(Option(FilePart))) -> List(FilePart) {
       None -> Error(Nil)
     }
   })
+}
+
+/// An `InvalidArgument` with [message] when [refused], and nothing sent;
+/// otherwise what [then] answers.
+fn refuse_when(
+  refused: Bool,
+  message: String,
+  then: fn() -> Result(a, DuvetError),
+) -> Result(a, DuvetError) {
+  case refused {
+    True -> Error(error.InvalidArgument(message))
+    False -> then()
+  }
 }
 
 fn ignore_errors(_result: Result(a, DuvetError)) -> Nil {

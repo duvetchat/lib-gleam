@@ -31,6 +31,10 @@ pub type ConversationUser {
     updated_at: Option(Timestamp),
     /// When the account was deleted; None while it isn't.
     deleted_at: Option(Timestamp),
+    /// The custom status, as `GatewayUser`'s `status_text` and `status_emoji`
+    /// are.
+    status_text: Option(String),
+    status_emoji: Option(String),
   )
 }
 
@@ -51,6 +55,8 @@ pub fn conversation_user_from_json(
     created_at: decoding.optional_time(object, "created_at"),
     updated_at: decoding.optional_time(object, "updated_at"),
     deleted_at: decoding.optional_time(object, "deleted_at"),
+    status_text: decoding.optional_string(object, "status_text"),
+    status_emoji: decoding.optional_string(object, "status_emoji"),
   )
 }
 

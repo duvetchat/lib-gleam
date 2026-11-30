@@ -49,6 +49,11 @@ pub fn a_custom_status_its_text_and_emoji_or_none_test() {
       let u = rest.space_member_with_user_from_json(object).user
       status_of(u.status_text, u.status_emoji)
     }),
+    #("conversation_member_row", fn(object) {
+      let assert Some(u) =
+        conversation.conversation_member_from_json(object).user
+      status_of(u.status_text, u.status_emoji)
+    }),
     #("friend", fn(object) {
       let assert Some(u) = conversation.friend_from_json(object).user
       status_of(u.status_text, u.status_emoji)
