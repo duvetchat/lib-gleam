@@ -68,6 +68,10 @@ pub type Config {
     connect_timeout: Int,
     resume: Bool,
     platform: Option(client_platform.ClientPlatform),
+    /// The device of the user this connection is for, which each identify
+    /// names as `device_id`, read as each one goes out: see
+    /// [with_identify_device].
+    identify_device: Option(fn() -> Option(String)),
     log: fn(String) -> Nil,
     feed: Feed,
   )
@@ -82,6 +86,7 @@ pub fn config(api: client.RestClient, feed: Feed) -> Config {
     connect_timeout: default_connect_timeout,
     resume: False,
     platform: None,
+    identify_device: None,
     log: fn(_message) { Nil },
     feed: feed,
   )
@@ -108,6 +113,22 @@ pub fn with_platform(
   platform: client_platform.ClientPlatform,
 ) -> Config {
   Config(..config, platform: Some(platform))
+}
+
+/// The device of the user this connection is for, which each identify names
+/// as `device_id`, read as each one goes out: the gateway hands a device's
+/// events (DEVICE_MESSAGE, KEY_PACKAGES_LOW) only to the connections that
+/// named it. The identify also names the app as the REST client's
+/// `duvet_client` does (`client`), and the gateway hands end-to-end
+/// encryption's events only to a client that has it. While [device] answers
+/// none, the identify names no device. A resumed session keeps the device its
+/// first identify named, so a device named later takes effect on a new
+/// session: [want_fresh_session], then a new socket.
+pub fn with_identify_device(
+  config: Config,
+  device: fn() -> Option(String),
+) -> Config {
+  Config(..config, identify_device: Some(device))
 }
 
 pub fn with_log(config: Config, log: fn(String) -> Nil) -> Config {
@@ -184,7 +205,10 @@ type Engine {
     retry_generation: Int,
     last_seq: Int,
     session_token: Option(String),
-    fresh_wanted: Bool,
+    /// Set by want_fresh_session to the sockets opened by then: a READY on a
+    /// later one ends it, as each socket sends its identify as it opens, and
+    /// that one's went out after the call.
+    fresh_after: Option(Int),
     resuming: Bool,
     probing: Bool,
     resumed_from: Int,
@@ -225,7 +249,7 @@ pub fn start(config: Config) -> GatewayClient {
           retry_generation: 0,
           last_seq: 0,
           session_token: None,
-          fresh_wanted: False,
+          fresh_after: None,
           resuming: False,
           probing: False,
           resumed_from: 0,
@@ -268,7 +292,7 @@ fn handle_command(engine: Engine, command: Command) -> Engine {
     }
     Send(type_, data, reply) -> do_send_message(engine, type_, data, reply)
     Tick(internal) -> handle_internal(engine, internal)
-    WantFreshSession -> Engine(..engine, fresh_wanted: True)
+    WantFreshSession -> Engine(..engine, fresh_after: Some(engine.connections))
     RetryNow(reply) -> do_retry_now(engine, reply)
     WaitForConnection(reply) -> do_wait_for_connection(engine, reply)
     GetState(reply) -> {
@@ -317,6 +341,11 @@ pub fn send_message(
   call(gateway, fn(reply) { Send(type_, data, reply) })
 }
 
+/// Makes the next identify start a new session, with READY, rather than
+/// resume this one; until the READY of an identify sent after this call
+/// comes. A READY already on its way doesn't end it: its identify went out
+/// before, without what the app wants the new session for, such as a device
+/// named since ([with_identify_device]).
 pub fn want_fresh_session(gateway: GatewayClient) -> Nil {
   process.send(gateway.subject, Caller(WantFreshSession))
 }
@@ -850,7 +879,7 @@ fn identify(engine: Engine) -> Engine {
     engine.config.resume
     && engine.session_token != None
     && engine.last_seq > 0
-    && !engine.fresh_wanted
+    && engine.fresh_after == None
   let data =
     json.object(
       list.flatten([
@@ -876,6 +905,18 @@ fn identify(engine: Engine) -> Engine {
           Some(platform) -> [
             #("platform", json.string(client_platform.name(platform))),
           ]
+          None -> []
+        },
+        case client.duvet_client(engine.config.api) {
+          Some(name) -> [#("client", json.string(name))]
+          None -> []
+        },
+        case engine.config.identify_device {
+          Some(device) ->
+            case device() {
+              Some(id) -> [#("device_id", json.string(id))]
+              None -> []
+            }
           None -> []
         },
       ]),
@@ -1037,7 +1078,12 @@ fn handle_text(engine: Engine, text: String) -> Engine {
                         ..engine,
                         silence_before_ready: silence,
                         session_token: Some(data.session_token),
-                        fresh_wanted: False,
+                        // Only on a socket opened after want_fresh_session:
+                        // see the field.
+                        fresh_after: case engine.fresh_after {
+                          Some(after) if engine.connections > after -> None
+                          other -> other
+                        },
                         resuming: False,
                       )
                     _ -> engine
