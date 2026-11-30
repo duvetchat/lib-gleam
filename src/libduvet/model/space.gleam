@@ -2,6 +2,7 @@ import gleam/dict.{type Dict}
 import gleam/option.{type Option, None, Some}
 import gleam/time/timestamp.{type Timestamp}
 import libduvet/model/decoding
+import libduvet/model/notification_level.{type NotificationLevel}
 import libduvet/model/room_type.{type RoomType}
 import libduvet/model/user
 
@@ -19,6 +20,11 @@ pub type GatewayVoiceState {
     version: Int,
     /// Whose screen share they're watching, by user ID: none when nobody's.
     watching: List(String),
+    /// A moderator muted or deafened them (`GatewayMember`'s `voice_muted`),
+    /// which their own VOICE_SYNC doesn't lift: `muted` and `deafened` are
+    /// true meanwhile. Never in a call.
+    server_muted: Bool,
+    server_deafened: Bool,
   )
 }
 
@@ -32,6 +38,8 @@ pub fn voice_state_from_json(object: decoding.Object) -> GatewayVoiceState {
     camera: decoding.bool_or(object, "camera", False),
     version: decoding.int_or(object, "version", 0),
     watching: decoding.string_list_or_empty(object, "watching"),
+    server_muted: decoding.bool_or(object, "server_muted", False),
+    server_deafened: decoding.bool_or(object, "server_deafened", False),
   )
 }
 
@@ -132,6 +140,11 @@ pub type GatewayMember {
     created_at: Timestamp,
     updated_at: Timestamp,
     deleted_at: Option(Timestamp),
+    /// A moderator muted or deafened them in every voice room of the space
+    /// (`methods.set_member_voice`), until one lifts it: SPACE_MEMBER_UPDATE
+    /// brings each change. False from an API from before voice moderation.
+    voice_muted: Bool,
+    voice_deafened: Bool,
   )
 }
 
@@ -144,6 +157,8 @@ pub fn member_from_json(object: decoding.Object) -> GatewayMember {
     created_at: decoding.time(object, "created_at"),
     updated_at: decoding.time(object, "updated_at"),
     deleted_at: decoding.optional_time(object, "deleted_at"),
+    voice_muted: decoding.bool_or(object, "voice_muted", False),
+    voice_deafened: decoding.bool_or(object, "voice_deafened", False),
   )
 }
 
@@ -200,6 +215,11 @@ pub type GatewaySpace {
     roles: List(GatewayRole),
     users: List(user.GatewayUser),
     voice_states: Option(List(GatewayVoiceState)),
+    /// What the space's members are notified of until they choose a level of
+    /// their own: `notification_level.all` or `notification_level.mentions`,
+    /// set by its owner and its Administrators (`methods.update_space`). A
+    /// server from before it leaves it out, read as mentions.
+    default_notifications: NotificationLevel,
     created_at: Timestamp,
     updated_at: Timestamp,
     deleted_at: Option(Timestamp),
@@ -234,6 +254,11 @@ pub fn space_from_json(object: decoding.Object) -> GatewaySpace {
       "voice_states",
       voice_state_from_json,
     ),
+    default_notifications: notification_level.from_int(decoding.int_or(
+      object,
+      "default_notifications",
+      1,
+    )),
     created_at: decoding.time(object, "created_at"),
     updated_at: decoding.time(object, "updated_at"),
     deleted_at: decoding.optional_time(object, "deleted_at"),

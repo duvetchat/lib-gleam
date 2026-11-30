@@ -68,6 +68,8 @@ fn state(
     camera: False,
     version: version,
     watching: [],
+    server_muted: False,
+    server_deafened: False,
   )
 }
 

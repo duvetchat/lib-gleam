@@ -10,6 +10,8 @@ import libduvet/model/activity
 import libduvet/model/client_status.{type ClientStatus}
 import libduvet/model/decoding
 import libduvet/model/encoding
+import libduvet/model/notification_level.{type NotificationLevel}
+import libduvet/model/notification_target.{type NotificationTarget}
 import libduvet/model/ready
 import libduvet/model/space
 import libduvet/model/user
@@ -33,6 +35,12 @@ pub type GatewaySpaceCreatePayload {
     /// The user's read state in each room of the space they can view, by room
     /// ID.
     read_states: Dict(String, space.RoomReadState),
+    /// The members a moderator muted and deafened in the space's voice rooms,
+    /// by user ID (`GatewayMember`'s `voice_muted`): what to start from, which
+    /// SPACE_MEMBER_UPDATE keeps current. None from a gateway from before
+    /// voice moderation.
+    voice_muted: List(String),
+    voice_deafened: List(String),
   )
 }
 
@@ -80,6 +88,8 @@ pub fn space_create_payload_from_json(
       "read_states",
       space.room_read_state_from_json,
     ),
+    voice_muted: decoding.string_list_or_empty(object, "voice_muted"),
+    voice_deafened: decoding.string_list_or_empty(object, "voice_deafened"),
   )
 }
 
@@ -278,6 +288,10 @@ pub type UserUpdateEvent {
     /// them out.
     flags: Option(Int),
     badges: Option(Int),
+    /// The custom status as it is now, as `GatewayUser`'s `status_text` and
+    /// `status_emoji` are: none when there's none.
+    status_text: Option(String),
+    status_emoji: Option(String),
   )
 }
 
@@ -291,6 +305,8 @@ pub fn user_update_from_json(object: decoding.Object) -> UserUpdateEvent {
     custom: decoding.optional_string(object, "custom"),
     flags: decoding.optional_int(object, "flags"),
     badges: decoding.optional_int(object, "badges"),
+    status_text: decoding.optional_string(object, "status_text"),
+    status_emoji: decoding.optional_string(object, "status_emoji"),
   )
 }
 
@@ -309,6 +325,11 @@ pub type VoiceStateEvent {
     version: Int,
     /// Whose screen share they're watching, by user ID: none when nobody's.
     watching: List(String),
+    /// A moderator's mute and deafen in a space's voice room, as
+    /// `GatewayVoiceState`'s `server_muted` and `server_deafened` are: never in
+    /// a call.
+    server_muted: Bool,
+    server_deafened: Bool,
   )
 }
 
@@ -325,6 +346,65 @@ pub fn voice_state_update_from_json(
     camera: decoding.bool_or(object, "camera", False),
     version: decoding.int_or(object, "version", 0),
     watching: decoding.string_list_or_empty(object, "watching"),
+    server_muted: decoding.bool_or(object, "server_muted", False),
+    server_deafened: decoding.bool_or(object, "server_deafened", False),
+  )
+}
+
+/// VOICE_MOVE: a moderator moved the user from [from_room_id]'s voice to
+/// [room_id], a voice room of the same space (`methods.set_member_voice`). The
+/// gateway takes them out of [from_room_id] and closes that connection; the
+/// client joins [room_id] with a VOICE_JOIN, which is checked as any join,
+/// keeping its mute, deafen and camera. A session that isn't in
+/// [from_room_id]'s voice ignores it.
+pub type VoiceMoveEvent {
+  VoiceMoveEvent(from_room_id: String, room_id: String)
+}
+
+pub fn voice_move_from_json(object: decoding.Object) -> VoiceMoveEvent {
+  VoiceMoveEvent(
+    from_room_id: decoding.string(object, "from_room_id"),
+    room_id: decoding.string(object, "room_id"),
+  )
+}
+
+/// NOTIFICATION_SETTINGS_UPDATE's data: the place ([target_id], of the kind
+/// [target_type]) and the user's new level there, or none once they cleared it
+/// and the place notifies by its default again.
+pub type NotificationSettingsUpdateEvent {
+  NotificationSettingsUpdateEvent(
+    target_id: String,
+    target_type: NotificationTarget,
+    level: Option(NotificationLevel),
+  )
+}
+
+pub fn notification_settings_update_from_json(
+  object: decoding.Object,
+) -> NotificationSettingsUpdateEvent {
+  NotificationSettingsUpdateEvent(
+    target_id: decoding.string(object, "target_id"),
+    target_type: notification_target.from_int(decoding.int(
+      object,
+      "target_type",
+    )),
+    level: decoding.optional_int(object, "level")
+      |> option.map(notification_level.from_int),
+  )
+}
+
+/// SPACE_BAN_REMOVE: a user's ban from a space was lifted, and they can join
+/// it again.
+pub type SpaceBanRemoveEvent {
+  SpaceBanRemoveEvent(space_id: String, user_id: String)
+}
+
+pub fn space_ban_remove_from_json(
+  object: decoding.Object,
+) -> SpaceBanRemoveEvent {
+  SpaceBanRemoveEvent(
+    space_id: decoding.string(object, "space_id"),
+    user_id: decoding.string(object, "user_id"),
   )
 }
 
@@ -639,8 +719,15 @@ pub fn reaction_from_json(object: decoding.Object) -> ReactionEvent {
   )
 }
 
+/// One reaction taken back. A custom emoji's comes with its ID, which tells it
+/// apart from another of the same name, of another space.
 pub type ReactionRemoveEvent {
-  ReactionRemoveEvent(message_id: String, user_id: String, emoji_name: String)
+  ReactionRemoveEvent(
+    message_id: String,
+    user_id: String,
+    emoji_name: String,
+    emoji_id: Option(String),
+  )
 }
 
 pub fn reaction_remove_from_json(
@@ -650,6 +737,7 @@ pub fn reaction_remove_from_json(
     message_id: decoding.string(object, "message_id"),
     user_id: decoding.string(object, "user_id"),
     emoji_name: decoding.string(object, "emoji_name"),
+    emoji_id: decoding.optional_string(object, "emoji_id"),
   )
 }
 
