@@ -20,6 +20,11 @@ pub type VoiceParticipant {
     version: Int,
     /// Whose screen share they're watching, by user ID: none when nobody's.
     watching: List(String),
+    /// A moderator muted or deafened them in the space's voice rooms, which
+    /// their own VOICE_SYNC doesn't lift: `muted` and `deafened` are true
+    /// meanwhile. Never in a call.
+    server_muted: Bool,
+    server_deafened: Bool,
   )
 }
 
@@ -152,6 +157,8 @@ fn loop(state: State, subject: Subject(Message)) -> Nil {
                 camera: voice.camera,
                 version: voice.version,
                 watching: voice.watching,
+                server_muted: voice.server_muted,
+                server_deafened: voice.server_deafened,
               ),
             )
           })
@@ -203,6 +210,8 @@ fn call_states(
             camera: voice.camera,
             version: voice.version,
             watching: voice.watching,
+            server_muted: False,
+            server_deafened: False,
           ),
         )
       })
@@ -231,6 +240,8 @@ fn apply_update(state: State, update: event.VoiceStateEvent) -> #(State, Bool) {
           camera: update.camera,
           version: update.version,
           watching: update.watching,
+          server_muted: update.server_muted,
+          server_deafened: update.server_deafened,
         )
       let rooms = case update.joined {
         True -> insert_participant(state.rooms, participant)

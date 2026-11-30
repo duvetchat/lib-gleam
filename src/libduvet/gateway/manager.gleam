@@ -24,6 +24,7 @@ pub type Config {
     connect_timeout: Int,
     resume: Bool,
     platform: Option(client_platform.ClientPlatform),
+    identify_device: Option(fn() -> Option(String)),
     log: fn(Int, String) -> Nil,
     feed: Feed,
   )
@@ -36,6 +37,7 @@ pub fn config(api: rest.RestClient) -> Config {
     connect_timeout: client.default_connect_timeout,
     resume: False,
     platform: None,
+    identify_device: None,
     log: fn(_shard_id, _message) { Nil },
     feed: feed.start(),
   )
@@ -58,6 +60,16 @@ pub fn with_platform(
   platform: client_platform.ClientPlatform,
 ) -> Config {
   Config(..config, platform: Some(platform))
+}
+
+/// The device of the user the shards' connections are for, which each
+/// identify names (`client.with_identify_device`). A device named later takes
+/// effect on a new session ([want_fresh_session]), not a resumed one.
+pub fn with_identify_device(
+  config: Config,
+  device: fn() -> Option(String),
+) -> Config {
+  Config(..config, identify_device: Some(device))
 }
 
 pub fn with_log(config: Config, log: fn(Int, String) -> Nil) -> Config {
@@ -272,6 +284,10 @@ fn spawn_client(
     |> client.with_log(fn(message) { config.log(shard_id, message) })
   let client_config = case config.platform {
     Some(platform) -> client.with_platform(client_config, platform)
+    None -> client_config
+  }
+  let client_config = case config.identify_device {
+    Some(device) -> client.with_identify_device(client_config, device)
     None -> client_config
   }
   client.start(client_config)

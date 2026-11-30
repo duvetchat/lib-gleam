@@ -61,6 +61,12 @@
     ]
   },
   "owner_id": "s-string",
+  "voice_muted": [
+    "s-string"
+  ],
+  "voice_deafened": [
+    "s-string"
+  ],
   "voice_states": [
     {
       "room_id": "11020202-0202-7002-8002-020202020202",
@@ -71,8 +77,10 @@
       "camera": true,
       "version": 2,
       "watching": [
-        "11020202-0202-7002-8002-020202020202"
-      ]
+        "12020202-0202-7002-8002-020202020202"
+      ],
+      "server_muted": true,
+      "server_deafened": true
     }
   ],
   "activities": {
@@ -98,11 +106,16 @@
   "member_statuses": {
     "s-string": 2
   },
+  "member_client_status": {
+    "s-string": {
+      "s-string": 2
+    }
+  },
   "read_states": {
-    "12020202-0202-7002-8002-020202020202": {
+    "11020202-0202-7002-8002-020202020202": {
       "unread": true,
-      "last_read": "10020202-0202-7002-8002-020202020202",
-      "last_msg": "11020202-0202-7002-8002-020202020202"
+      "last_read": "s-string",
+      "last_msg": "s-string"
     }
   }
 }

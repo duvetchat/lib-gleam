@@ -36,7 +36,7 @@ pub fn start(
   let transport_function = fn(
     request: transport.Request,
     on_progress: fn(Int) -> Nil,
-    on_activity: fn() -> Nil,
+    on_activity: fn(Int, Int) -> Nil,
   ) {
     process.send(subject, Record(request))
     // Takes the body piece by piece, as a socket would, so that progress and
@@ -45,10 +45,20 @@ pub fn start(
       list.fold(request.body, 0, fn(sent, piece) {
         let sent = sent + bit_array.byte_size(piece)
         on_progress(sent)
-        on_activity()
         sent
       })
-    reply(request)
+    let answer = reply(request)
+    // The answer comes in one piece, its length said, as the real transport
+    // reports one: its head, then its body.
+    case answer {
+      Ok(response) -> {
+        let length = bit_array.byte_size(response.body)
+        on_activity(0, length)
+        on_activity(length, length)
+      }
+      Error(_) -> Nil
+    }
+    answer
   }
   Mock(transport_function: transport_function, subject: subject)
 }

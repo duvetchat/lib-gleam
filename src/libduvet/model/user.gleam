@@ -20,6 +20,12 @@ pub type GatewayUser {
     /// in READY. None elsewhere, for a bot, and from a gateway from before
     /// statuses.
     status: Option(UserStatus),
+    /// The user's custom status, which clients show beside their name, the
+    /// emoji before it: a line of `max_status_text_length` characters at most,
+    /// and a Unicode emoji or a custom emoji's ID. Each none when they have
+    /// none, and from an API from before custom statuses.
+    status_text: Option(String),
+    status_emoji: Option(String),
     created_at: Timestamp,
     updated_at: Timestamp,
     deleted_at: Option(Timestamp),
@@ -41,6 +47,8 @@ pub fn from_json(object: decoding.Object) -> GatewayUser {
     status_id: user_status.from_int(decoding.int_or(object, "status_id", 0)),
     status: decoding.optional_int(object, "status")
       |> option_map(user_status.from_int),
+    status_text: decoding.optional_string(object, "status_text"),
+    status_emoji: decoding.optional_string(object, "status_emoji"),
     created_at: decoding.time(object, "created_at"),
     updated_at: decoding.time(object, "updated_at"),
     deleted_at: decoding.optional_time(object, "deleted_at"),
@@ -68,6 +76,10 @@ pub type UserMeResult {
     /// The status the user chose: [online] or [dnd]. None for a bot, and from
     /// an API from before statuses.
     status: Option(UserStatus),
+    /// The custom status, as `GatewayUser`'s `status_text` and `status_emoji`
+    /// are.
+    status_text: Option(String),
+    status_emoji: Option(String),
   )
 }
 
@@ -89,6 +101,8 @@ pub fn user_me_from_json(object: decoding.Object) -> UserMeResult {
     updated_at: decoding.time(object, "updated_at"),
     status: decoding.optional_int(object, "status")
       |> option_map(user_status.from_int),
+    status_text: decoding.optional_string(object, "status_text"),
+    status_emoji: decoding.optional_string(object, "status_emoji"),
   )
 }
 

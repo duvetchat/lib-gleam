@@ -188,6 +188,10 @@ pub type GatewayMessage {
     attachments: Option(List(attachment.Attachment)),
     reactions: Option(List(MessageReaction)),
     sticker_attachment_id: Option(String),
+    /// The default sticker it is, by its ID (`<pack>/<sticker>`, a
+    /// `DefaultSticker`'s `id`); none when it isn't one. A message has one
+    /// sticker at most: this or `sticker_attachment_id`.
+    default_sticker_id: Option(String),
     /// When it was pinned; None while it isn't. Events that create or edit a
     /// message leave it out.
     pinned_at: Option(Timestamp),
@@ -231,6 +235,7 @@ pub fn from_json(object: decoding.Object) -> GatewayMessage {
       object,
       "sticker_attachment_id",
     ),
+    default_sticker_id: decoding.optional_string(object, "default_sticker_id"),
     pinned_at: decoding.optional_time(object, "pinned_at"),
     flags: decoding.int_or(object, "flags", 0),
     components: decoding.optional_list(object, "components", fn(value) {
@@ -261,6 +266,8 @@ pub type Message {
     attachments: Option(List(attachment.Attachment)),
     reactions: Option(List(MessageReaction)),
     sticker_attachment_id: Option(String),
+    /// The default sticker it is, as `GatewayMessage`'s `default_sticker_id`.
+    default_sticker_id: Option(String),
   )
 }
 
@@ -293,6 +300,7 @@ pub fn message_from_json(object: decoding.Object) -> Message {
       object,
       "sticker_attachment_id",
     ),
+    default_sticker_id: decoding.optional_string(object, "default_sticker_id"),
   )
 }
 

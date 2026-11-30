@@ -21,6 +21,10 @@ pub const members_page_size = 50
 /// Unicode code points, so an emoji such as 😀 is one.
 pub const max_bio_length = 190
 
+/// How long a custom status's text (`update_user`'s `status_text`) may be once
+/// trimmed, in characters counted as [max_bio_length]'s are.
+pub const max_status_text_length = 128
+
 const voice_note = "voice-note"
 
 /// A voice note goes as the file voice-note.<format>, with the media type of
@@ -113,12 +117,25 @@ fn last(parts: List(String)) -> String {
 /// Encodes the form, with the fields first and the files after, as Dart's
 /// multipart encoder writes it.
 pub fn encode(fields: List(#(String, String)), files: List(FilePart)) -> Form {
+  encode_with_values(fields, [], files)
+}
+
+/// Encodes the form as [encode] does, with [values] between the fields and
+/// the files: a list's values, its field repeated, each a part without a file
+/// name, as Dart's `request` sends a list value of its `fields`
+/// (`http.MultipartFile.fromString`).
+pub fn encode_with_values(
+  fields: List(#(String, String)),
+  values: List(#(String, String)),
+  files: List(FilePart),
+) -> Form {
   let boundary = "dart-http-boundary-" <> unique_integer()
   let parts =
-    list.append(
+    list.flatten([
       list.map(fields, fn(field) { field_part(boundary, field.0, field.1) }),
+      list.map(values, fn(value) { value_part(boundary, value.0, value.1) }),
       list.map(files, fn(file) { file_part(boundary, file) }),
-    )
+    ])
   let body =
     bit_array.concat(
       list.append(parts, [bit_array.from_string("--" <> boundary <> "--\r\n")]),
@@ -130,6 +147,19 @@ fn field_part(boundary: String, name: String, value: String) -> BitArray {
   bit_array.from_string(
     "--"
     <> boundary
+    <> "\r\ncontent-disposition: form-data; name=\""
+    <> name
+    <> "\"\r\n\r\n"
+    <> value
+    <> "\r\n",
+  )
+}
+
+fn value_part(boundary: String, name: String, value: String) -> BitArray {
+  bit_array.from_string(
+    "--"
+    <> boundary
+    <> "\r\ncontent-type: text/plain; charset=utf-8"
     <> "\r\ncontent-disposition: form-data; name=\""
     <> name
     <> "\"\r\n\r\n"

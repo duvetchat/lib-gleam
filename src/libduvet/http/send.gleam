@@ -29,7 +29,7 @@ pub type Progress =
 
 type SupervisorMessage {
   Progressed(sent: Int)
-  Activity
+  Activity(received: Int, total: Int)
   Finished(Result(transport.Response, transport.ExchangeError))
   Ticked
   AbortedByCaller
@@ -49,6 +49,20 @@ pub fn send_within(
   abort abort: Option(Subject(a)),
   on_progress on_progress: Option(Progress),
 ) -> Result(transport.Response, SendError) {
+  send_receiving(transport, request, timeout_ms, abort, on_progress, None)
+}
+
+/// [send_within], where [on_receive] also hears the answer's bytes received
+/// so far and its length, -1 when the answer doesn't say (Dart's
+/// `sendWithin(onReceiveProgress:)`).
+pub fn send_receiving(
+  transport transport: transport.Transport,
+  request request: transport.Request,
+  timeout timeout_ms: Int,
+  abort abort: Option(Subject(a)),
+  on_progress on_progress: Option(Progress),
+  on_receive on_receive: Option(Progress),
+) -> Result(transport.Response, SendError) {
   let total =
     list.fold(request.body, 0, fn(sum, piece) {
       sum + bit_array.byte_size(piece)
@@ -65,7 +79,9 @@ pub fn send_within(
         transport(
           request,
           fn(sent) { process.send(progress_subject, sent) },
-          fn() { process.send(activity_subject, Nil) },
+          fn(received, length) {
+            process.send(activity_subject, #(received, length))
+          },
         )
       process.send(result_subject, outcome)
     })
@@ -73,7 +89,9 @@ pub fn send_within(
   let selector =
     process.new_selector()
     |> process.select_map(progress_subject, Progressed)
-    |> process.select_map(activity_subject, fn(_) { Activity })
+    |> process.select_map(activity_subject, fn(pair) {
+      Activity(received: pair.0, total: pair.1)
+    })
     |> process.select_map(result_subject, Finished)
     |> process.select_map(tick_subject, fn(_) { Ticked })
 
@@ -93,6 +111,7 @@ pub fn send_within(
     timeout_ms,
     total,
     on_progress,
+    on_receive,
   )
 }
 
@@ -105,6 +124,7 @@ fn supervise(
   timeout_ms: Int,
   total: Int,
   on_progress: Option(Progress),
+  on_receive: Option(Progress),
 ) -> Result(transport.Response, SendError) {
   case process.selector_receive_forever(selector) {
     Progressed(sent) -> {
@@ -123,10 +143,15 @@ fn supervise(
         timeout_ms,
         total,
         on_progress,
+        on_receive,
       )
     }
-    Activity -> {
+    Activity(received:, total: length) -> {
       process.cancel_timer(timer)
+      case on_receive {
+        Some(callback) -> callback(received, length)
+        None -> Nil
+      }
       let timer = process.send_after(tick_subject, timeout_ms, Nil)
       supervise(
         child,
@@ -137,6 +162,7 @@ fn supervise(
         timeout_ms,
         total,
         on_progress,
+        on_receive,
       )
     }
     Finished(Ok(response)) -> {

@@ -32,6 +32,7 @@
     write_batch/2,
     set_resumes/2,
     set_answers_resumes/2,
+    set_hold_ready/2,
     heartbeats/1,
     wait_heartbeats/2,
     messages/1,
@@ -107,6 +108,10 @@ set_resumes(Server, Resumes) -> call(Server, {set_resumes, Resumes}), nil.
 set_answers_resumes(Server, Answers) ->
     call(Server, {set_answers_resumes, Answers}), nil.
 
+%% While held, a new session's READY waits, on its way while the client goes
+%% on; letting go sends the READYs held, in order.
+set_hold_ready(Server, Hold) -> call(Server, {set_hold_ready, Hold}), nil.
+
 heartbeats(Server) -> call(Server, heartbeats).
 
 wait_heartbeats(Server, Count) -> call(Server, {wait, heartbeats, Count}), nil.
@@ -136,6 +141,8 @@ wait_messages(Server, Count) -> call(Server, {wait, messages, Count}), nil.
     socket = undefined,
     resumes = true,
     answers_resumes = true,
+    hold_ready = false,
+    held_ready = [],
     heartbeats = 0,
     messages = [],
     waiters = []
@@ -214,6 +221,16 @@ reply({set_resumes, Resumes}, From, Ref, State) ->
 reply({set_answers_resumes, Answers}, From, Ref, State) ->
     From ! {Ref, ok},
     State#state{answers_resumes = Answers};
+reply({set_hold_ready, true}, From, Ref, State) ->
+    From ! {Ref, ok},
+    State#state{hold_ready = true};
+reply({set_hold_ready, false}, From, Ref, State = #state{held_ready = Held}) ->
+    From ! {Ref, ok},
+    lists:foldl(
+        fun(Ready, Acc) -> push_event(<<"READY">>, Ready, Acc) end,
+        State#state{hold_ready = false, held_ready = []},
+        lists:reverse(Held)
+    );
 reply({wait, Kind, Count}, From, Ref, State) ->
     case reached(Kind, Count, State) of
         true ->
@@ -556,7 +573,10 @@ new_session(State = #state{sessions = Sessions}) ->
         },
         <<"sessionToken">> => Token
     },
-    push_event(<<"READY">>, Ready, State1).
+    case State1#state.hold_ready of
+        true -> State1#state{held_ready = [Ready | State1#state.held_ready]};
+        false -> push_event(<<"READY">>, Ready, State1)
+    end.
 
 resume(Session, From, State = #state{sessions = Sessions}) ->
     Frames = maps:get(frames, Session),

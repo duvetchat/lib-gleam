@@ -19,6 +19,8 @@
     "deleted_at": "2026-10-22T10:00:00.123456789Z",
     "is_bot": true,
     "flags": 2,
-    "badges": 2
+    "badges": 2,
+    "status_text": "s-string",
+    "status_emoji": "s-string"
   }
 }

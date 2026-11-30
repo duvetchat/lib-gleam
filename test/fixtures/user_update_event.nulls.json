@@ -5,6 +5,8 @@
   "avatar": null,
   "banner": null,
   "custom": "s-string",
+  "status_text": null,
+  "status_emoji": null,
   "flags": 2,
   "badges": 2
 }

@@ -79,6 +79,11 @@ pub fn set_resumes(server: Server, resumes: Bool) -> Nil
 @external(erlang, "duvet_fake_gateway", "set_answers_resumes")
 pub fn set_answers_resumes(server: Server, answers: Bool) -> Nil
 
+/// While held, a new session's READY waits, on its way while the client goes
+/// on; letting go sends the READYs held, in order.
+@external(erlang, "duvet_fake_gateway", "set_hold_ready")
+pub fn set_hold_ready(server: Server, hold: Bool) -> Nil
+
 @external(erlang, "duvet_fake_gateway", "heartbeats")
 pub fn heartbeats(server: Server) -> Int
 

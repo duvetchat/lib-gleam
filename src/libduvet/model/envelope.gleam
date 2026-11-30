@@ -1,7 +1,9 @@
+import gleam/dict
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import libduvet/model/conversation
 import libduvet/model/decoding
+import libduvet/model/e2e
 import libduvet/model/event
 import libduvet/model/message
 import libduvet/model/ready
@@ -33,6 +35,9 @@ pub type GatewayEventPayload {
   VoiceStateUpdatedEvent(data: event.VoiceStateEvent)
   VoiceJoinedPayloadEvent(data: event.VoiceJoinedEvent)
   VoiceSessionReplacedPayloadEvent(data: event.VoiceSessionReplacedEvent)
+  /// VOICE_MOVE: a moderator moved the user to another voice room of the
+  /// space: leave the old room's connection and join the new one.
+  VoiceMovedEvent(data: event.VoiceMoveEvent)
   VoiceVideoRefusedPayloadEvent(data: event.VoiceVideoRefusedEvent)
   WebRTCIceCandidateEvent(data: event.IceCandidateEvent)
   WebRTCRenegotiateEvent(data: event.RenegotiateOfferEvent)
@@ -44,6 +49,23 @@ pub type GatewayEventPayload {
   MemberRoleRemovedEvent(data: event.MemberRoleEvent)
   SpaceMemberAddedEvent(data: event.SpaceMemberEvent)
   SpaceMemberRemovedEvent(data: event.SpaceMemberEvent)
+  /// SPACE_MEMBER_UPDATE: a moderator muted, deafened, unmuted or undeafened
+  /// a member in the space's voice rooms, which every member of the space
+  /// hears of: the member as the change leaves them. A change that leaves
+  /// them as they were sends none.
+  SpaceMemberUpdatedEvent(data: space.GatewayMember)
+  /// SPACE_BAN_ADD: a user was banned from a space. It goes to those who may
+  /// list the space's bans (its owner, and the members with Ban Members,
+  /// Administrators among them), never to the banned user, and only for a
+  /// new ban. A member banned also leaves the space: its members get
+  /// SPACE_MEMBER_REMOVE, and they SPACE_DELETE.
+  SpaceBanAddedEvent(data: rest.SpaceBan)
+  /// SPACE_BAN_REMOVE: a user's ban was lifted. It goes where SPACE_BAN_ADD
+  /// goes.
+  SpaceBanRemovedEvent(data: event.SpaceBanRemoveEvent)
+  /// NOTIFICATION_SETTINGS_UPDATE: the user's notification level for a place
+  /// changed, on every session of theirs.
+  NotificationSettingsUpdatedEvent(data: event.NotificationSettingsUpdateEvent)
   GuildMemberAddedEvent(data: event.GuildMemberAddEvent)
   GuildMemberRemovedEvent(data: event.GuildMemberRemoveEvent)
   SpaceEmojiCreatedEvent(data: space.SpaceEmoji)
@@ -82,7 +104,31 @@ pub type GatewayEventPayload {
   /// DM_RECORDING: [RecordingStartedEvent] for a conversation.
   DMRecordingStartedEvent(data: event.DMTypingEvent)
   TeamInviteCreatedEvent(data: rest.TeamInvite)
+  /// TEAM_UPDATE: one of the user's teams as it is after a change, as when
+  /// its owner hands it on. It goes to every session of the team's members.
+  TeamUpdatedEvent(data: rest.Team)
   StorageTransferUpdatedEvent(data: rest.StorageTransfer)
+  // End-to-end encryption's, which a gateway sends only to a client that has
+  // it (`client.new_with_duvet_client`), and a device's only to the
+  // connections that identified with it.
+  MlsCommitPayloadEvent(data: e2e.MlsCommitEvent)
+  MlsWelcomePayloadEvent(data: e2e.MlsWelcomeEvent)
+  MlsProposalPayloadEvent(data: e2e.MlsProposalEvent)
+  /// DM_MESSAGE_UPDATE of an encrypted message: its edit's entry. An API
+  /// before end-to-end encryption sends the message, a
+  /// [DMMessageUpdatedEvent].
+  DMMessageEditedEvent(data: e2e.DMMessageUpdateEvent)
+  DeviceMessagePayloadEvent(data: e2e.DeviceMessageEvent)
+  KeyPackagesLowPayloadEvent(data: e2e.KeyPackagesLowEvent)
+  /// DEVICE_ADD: a device of the user's, to every session of theirs: one they
+  /// registered, and each one a device list lists as it takes the current
+  /// one's place.
+  DeviceAddedEvent(data: e2e.UserDevice)
+  DeviceRemovedEvent(data: e2e.DeviceRemoveEvent)
+  IdentityUpdatedEvent(data: e2e.IdentityUpdateEvent)
+  /// HISTORY_SHARE_CREATE: a package its sender completed, to its recipient's
+  /// sessions alone.
+  HistoryShareCreatedEvent(data: e2e.HistoryShare)
   /// An event this package doesn't parse: its type and data as they came.
   UnknownEvent(type_: String, raw_data: Option(decoding.Object))
 }
@@ -171,6 +217,7 @@ fn parse_event(type_: String, data: decoding.Object) -> GatewayEventPayload {
       VoiceSessionReplacedPayloadEvent(event.voice_session_replaced_from_json(
         data,
       ))
+    "VOICE_MOVE" -> VoiceMovedEvent(event.voice_move_from_json(data))
     "VOICE_VIDEO_REFUSED" ->
       VoiceVideoRefusedPayloadEvent(event.voice_video_refused_from_json(data))
     "WEBRTC_ICE_CANDIDATE" ->
@@ -189,6 +236,15 @@ fn parse_event(type_: String, data: decoding.Object) -> GatewayEventPayload {
       SpaceMemberAddedEvent(event.space_member_from_json(data))
     "SPACE_MEMBER_REMOVE" ->
       SpaceMemberRemovedEvent(event.space_member_from_json(data))
+    "SPACE_MEMBER_UPDATE" ->
+      SpaceMemberUpdatedEvent(space.member_from_json(data))
+    "SPACE_BAN_ADD" -> SpaceBanAddedEvent(rest.space_ban_from_json(data))
+    "SPACE_BAN_REMOVE" ->
+      SpaceBanRemovedEvent(event.space_ban_remove_from_json(data))
+    "NOTIFICATION_SETTINGS_UPDATE" ->
+      NotificationSettingsUpdatedEvent(
+        event.notification_settings_update_from_json(data),
+      )
     "GUILD_MEMBER_ADD" ->
       GuildMemberAddedEvent(event.guild_member_add_from_json(data))
     "GUILD_MEMBER_REMOVE" ->
@@ -233,8 +289,6 @@ fn parse_event(type_: String, data: decoding.Object) -> GatewayEventPayload {
       ))
     "DM_MESSAGE_CREATE" ->
       DMMessageCreatedEvent(conversation.direct_message_from_json(data))
-    "DM_MESSAGE_UPDATE" ->
-      DMMessageUpdatedEvent(conversation.direct_message_from_json(data))
     "DM_MESSAGE_DELETE" ->
       DMMessageDeletedEvent(event.dm_message_delete_from_json(data))
     "DM_MESSAGE_PIN_UPDATE" ->
@@ -257,8 +311,34 @@ fn parse_event(type_: String, data: decoding.Object) -> GatewayEventPayload {
     "CALL_ENDED" -> CallEndedPayloadEvent(event.call_ended_from_json(data))
     "TEAM_INVITE_CREATE" ->
       TeamInviteCreatedEvent(rest.team_invite_from_json(data))
+    "TEAM_UPDATE" -> TeamUpdatedEvent(rest.team_from_json(data))
     "STORAGE_TRANSFER_UPDATE" ->
       StorageTransferUpdatedEvent(rest.storage_transfer_from_json(data))
+    // End-to-end encryption's; DM_MESSAGE_UPDATE's encrypted edit is its
+    // entry, and an API before end-to-end encryption sends the message.
+    "DM_MESSAGE_UPDATE" ->
+      case dict.has_key(data, "entry") {
+        True ->
+          DMMessageEditedEvent(e2e.dm_message_update_event_from_json(data))
+        False ->
+          DMMessageUpdatedEvent(conversation.direct_message_from_json(data))
+      }
+    "MLS_COMMIT" -> MlsCommitPayloadEvent(e2e.mls_commit_event_from_json(data))
+    "MLS_WELCOME" ->
+      MlsWelcomePayloadEvent(e2e.mls_welcome_event_from_json(data))
+    "MLS_PROPOSAL" ->
+      MlsProposalPayloadEvent(e2e.mls_proposal_event_from_json(data))
+    "DEVICE_MESSAGE" ->
+      DeviceMessagePayloadEvent(e2e.device_message_event_from_json(data))
+    "KEY_PACKAGES_LOW" ->
+      KeyPackagesLowPayloadEvent(e2e.key_packages_low_event_from_json(data))
+    "DEVICE_ADD" -> DeviceAddedEvent(e2e.user_device_from_json(data))
+    "DEVICE_REMOVE" ->
+      DeviceRemovedEvent(e2e.device_remove_event_from_json(data))
+    "IDENTITY_UPDATE" ->
+      IdentityUpdatedEvent(e2e.identity_update_event_from_json(data))
+    "HISTORY_SHARE_CREATE" ->
+      HistoryShareCreatedEvent(e2e.history_share_from_json(data))
     _ -> UnknownEvent(type_, Some(data))
   }
 }

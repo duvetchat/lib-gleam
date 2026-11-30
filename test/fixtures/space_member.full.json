@@ -6,6 +6,8 @@
   "created_at": "2026-10-22T10:00:00.123456789Z",
   "updated_at": "2026-10-22T10:00:00.123456789Z",
   "deleted_at": "2026-10-22T10:00:00.123456789Z",
+  "voice_muted": true,
+  "voice_deafened": true,
   "user": {
     "id": "10020202-0202-7002-8002-020202020202",
     "username": "s-string",
@@ -19,7 +21,9 @@
     "deleted_at": "2026-10-22T10:00:00.123456789Z",
     "is_bot": true,
     "flags": 2,
-    "badges": 2
+    "badges": 2,
+    "status_text": "s-string",
+    "status_emoji": "s-string"
   },
   "max_pos": 2
 }

@@ -22,6 +22,7 @@ import libduvet/http/transport
 import libduvet/model/decoding
 import libduvet/model/event
 import libduvet/model/ready
+import libduvet/model/space
 import support/fake_gateway
 
 pub fn main() -> Nil {
@@ -68,6 +69,8 @@ fn state(
     camera: False,
     version: version,
     watching: [],
+    server_muted: False,
+    server_deafened: False,
   )
 }
 
@@ -679,4 +682,34 @@ pub fn a_new_socket_has_a_new_number_and_gets_ready_test() {
   should.equal(second.session_token, "session-2")
   should.equal(webrtc.connection(harness.controller), Some(2))
   close(harness)
+}
+
+pub fn a_state_keeps_a_moderators_mute_and_deafen_test() {
+  let states = voice_states.start()
+  let _ =
+    voice_states.apply(
+      states,
+      event.VoiceStateEvent(
+        ..state("r1", "maya", 1, True, True),
+        server_muted: True,
+      ),
+    )
+  let assert [muted] = voice_states.participants_in(states, "r1")
+  should.equal(#(muted.muted, muted.server_muted, muted.server_deafened), #(
+    True,
+    True,
+    False,
+  ))
+  let payload = space_payload(["r1"], [#("r1", "maya", 2)])
+  let assert Some([listed]) = payload.voice_states
+  let deafened =
+    event.GatewaySpaceCreatePayload(
+      ..payload,
+      voice_states: Some([
+        space.GatewayVoiceState(..listed, deafened: True, server_deafened: True),
+      ]),
+    )
+  voice_states.space(states, deafened)
+  let assert [now] = voice_states.participants_in(states, "r1")
+  should.equal(#(now.server_muted, now.server_deafened), #(False, True))
 }
