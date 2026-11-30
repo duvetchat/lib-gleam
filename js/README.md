@@ -44,6 +44,23 @@ resends the request once. For a local server, say
 
 The methods are the Gleam package's in camelCase, 145 of them, documented in the types.
 
+## End-to-end encryption
+
+The API's encryption routes are on `.e2e`, as `http/e2e` has them: devices, identities,
+key packages, a conversation's group and queue, encrypted messages, the inbox between
+devices, shared history, the backup, and `signedFile` for a signed URL's bytes, fetched
+with none of the app's headers. The API takes them only from an app whose version has
+encryption, which `duvetClient` names:
+
+```ts
+const client = new DuvetClient({ token, sessionToken, duvetClient: "web/1.2.0" });
+const config = await client.e2e.config();
+const page = await client.e2e.queue("some-conversation-id", 0);
+```
+
+A 2xx answer that doesn't read throws a `DuvetError` whose `detail.tag` is
+`MalformedAnswer`: the API took the request, and only its answer is lost.
+
 ## The gateway
 
 ```ts

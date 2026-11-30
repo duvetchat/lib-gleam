@@ -1,8 +1,9 @@
 // Generates the JavaScript bindings from the BEAM sources, so that the two can't
 // drift apart:
 //
-//   src/libduvet_js/methods.gleam, bot.gleam   http/methods and http/bot with the
-//     same bodies, returning promises (the BEAM's block; fetch can't).
+//   src/libduvet_js/methods.gleam, bot.gleam, e2e.gleam   http/methods, http/bot
+//     and http/e2e with the same bodies, returning promises (the BEAM's block;
+//     fetch can't).
 //   ts/generated.ts   plain TypeScript types for every type those functions
 //     reach, the conversions to and from Gleam's values, and one class method
 //     per function, all read from `gleam export package-interface`.
@@ -160,6 +161,42 @@ const methodOverrides: Record<string, string> = {
 }`,
 };
 
+/** http/e2e's downloads, which read their route's answer, then fetch the URL it names. */
+const download = (name: string, parameters: string, path: string, action: string) => `pub fn ${name}(
+  client: client.RestClient,
+${parameters}  on_progress on_progress: Option(fn(Int, Int) -> Nil),
+  abort abort: Option(Subject(a)),
+) -> Promise(Result(BitArray, DuvetError)) {
+  use located <- promise.await(object_request(
+    client,
+    "GET",
+    ${path},
+    "${action}",
+    core.NoBody,
+    client.default_meta(client),
+    signed_url,
+  ))
+  case located {
+    Ok(url) -> signed_file(client, url, on_progress: on_progress, abort: abort)
+    Error(failure) -> promise.resolve(Error(failure))
+  }
+}`;
+
+const e2eOverrides: Record<string, string> = {
+  share_part: download(
+    "share_part",
+    "  share_id: String,\n  n: Int,\n",
+    `"/api/history-shares/" <> share_id <> "/parts/" <> int.to_string(n)`,
+    "get history share part",
+  ),
+  segment: download(
+    "segment",
+    "  segment_id: String,\n",
+    `"/api/users/@me/backup/segments/" <> segment_id`,
+    "get backup segment",
+  ),
+};
+
 function generateGleam(source: string, overrides: Record<string, string>): string {
   const text = blocks(source)
     .map((block) => {
@@ -184,6 +221,10 @@ await Bun.write(
 await Bun.write(
   join(js, "src/libduvet_js/bot.gleam"),
   generateGleam(await Bun.file(join(root, "src/libduvet/http/bot.gleam")).text(), {}),
+);
+await Bun.write(
+  join(js, "src/libduvet_js/e2e.gleam"),
+  generateGleam(await Bun.file(join(root, "src/libduvet/http/e2e.gleam")).text(), e2eOverrides),
 );
 
 // ---------------------------------------------------------------------------
@@ -217,6 +258,7 @@ const iface: Interface = await Bun.file(interfacePath).json();
 function runtimePath(module: string): string {
   if (module === "libduvet/http/methods") return "../build/dev/javascript/libduvet_js/libduvet_js/methods.mjs";
   if (module === "libduvet/http/bot") return "../build/dev/javascript/libduvet_js/libduvet_js/bot.mjs";
+  if (module === "libduvet/http/e2e") return "../build/dev/javascript/libduvet_js/libduvet_js/e2e.mjs";
   return `../build/dev/javascript/libduvet/${module}.mjs`;
 }
 
@@ -533,10 +575,12 @@ function emitMethods(className: string, module: string, names: Map<string, strin
       const parameters = f.parameters.slice(1);
       const given = names.get(name)?.slice(1) ?? [];
       const paramNames = parameters.map((p, i) => safe(camel(p.label ?? given[i] ?? `arg${i}`)));
-      // Only what no later parameter needs can be left out.
+      // Only what no later parameter needs can be left out. An abort's subject
+      // is the BEAM's: it goes as none, and isn't a parameter here.
       let trailing = true;
       const declared = parameters
         .map((p, i) => ({ p, i }))
+        .filter(({ p }) => !hasSubject(p.type))
         .reverse()
         .map(({ p, i }) => {
           const leaveOut = trailing && (isOption(p.type) || isList(p.type) || isOptions(p.type));
@@ -545,7 +589,9 @@ function emitMethods(className: string, module: string, names: Map<string, strin
         })
         .reverse();
       const args = parameters.map((p, i) =>
-        encodeExpr(p.type, isOptions(p.type) ? `(${paramNames[i]} ?? {})` : paramNames[i]!),
+        hasSubject(p.type)
+          ? "new None()"
+          : encodeExpr(p.type, isOptions(p.type) ? `(${paramNames[i]} ?? {})` : paramNames[i]!),
       );
       const call = `${m}.${name}(${["this.$handle", ...args].join(", ")})`;
       const out = f.return;
@@ -573,6 +619,11 @@ const botClass = emitMethods(
   "BotMethods",
   "libduvet/http/bot",
   parameterNames(await Bun.file(join(root, "src/libduvet/http/bot.gleam")).text()),
+);
+const e2eClass = emitMethods(
+  "E2eMethods",
+  "libduvet/http/e2e",
+  parameterNames(await Bun.file(join(root, "src/libduvet/http/e2e.gleam")).text()),
 );
 
 // What index.ts and gateway.ts read besides the methods.
@@ -623,6 +674,7 @@ ${importLines}
 ${[...emitted.values()].join("\n")}
 ${methodsClass}
 ${botClass}
+${e2eClass}
 useErrorReader(decodeDuvetError);
 `,
 );
@@ -630,5 +682,5 @@ useErrorReader(decodeDuvetError);
 const count = (module: string) =>
   Object.values(iface.modules[module]!.functions).filter((f) => isClient(f.parameters[0]?.type)).length;
 console.log(
-  `generated ${count("libduvet/http/methods")} REST and ${count("libduvet/http/bot")} bot methods, ${emitted.size} types`,
+  `generated ${count("libduvet/http/methods")} REST, ${count("libduvet/http/bot")} bot and ${count("libduvet/http/e2e")} end-to-end encryption methods, ${emitted.size} types`,
 );

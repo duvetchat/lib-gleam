@@ -4,6 +4,7 @@
 
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
+import gleam/erlang/process.{type Subject}
 import gleam/float
 import gleam/int
 import gleam/javascript/promise.{type Promise}
@@ -40,6 +41,13 @@ fn exchange(
   pieces: List(BitArray),
   timeout_ms: Int,
   on_progress: Option(fn(Int, Int) -> Nil),
+) -> Promise(Result(transport.Response, send.SendError))
+
+@external(javascript, "./rest_ffi.mjs", "download")
+fn download(
+  url: String,
+  timeout_ms: Int,
+  on_receive: Option(fn(Int, Int) -> Nil),
 ) -> Promise(Result(transport.Response, send.SendError))
 
 /// How long the space-command lists are kept: as `http/commands` keeps them.
@@ -229,6 +237,38 @@ fn send_once(
     meta.on_progress,
   )
   |> promise.map(from_send)
+}
+
+/// The file at a URL the API signed, as `core.signed_file` downloads it: with
+/// none of the app's headers, [on_receive] hearing the bytes received so far
+/// and their total (-1 when the answer doesn't say), and a refusal an
+/// `error.ApiError` with its `Retry-After`, never an `error.AuthError`. It
+/// can't be aborted, as no request here can: [abort] is the BEAM's.
+pub fn signed_file(
+  client: RestClient,
+  url: String,
+  on_receive: Option(fn(Int, Int) -> Nil),
+  abort _abort: Option(Subject(a)),
+) -> Promise(Result(BitArray, DuvetError)) {
+  use outcome <- promise.map(
+    download(core.signed_url(client.router, url), client.timeout_ms, on_receive)
+    |> promise.map(from_send),
+  )
+  case outcome {
+    Error(failure) -> Error(failure)
+    Ok(response) if response.status >= 200 && response.status < 300 ->
+      Ok(response.body)
+    Ok(response) ->
+      Error(
+        error.ApiError(error.ApiFailure(
+          action: "download a signed file",
+          status_code: response.status,
+          body: Some(core.body_text(response)),
+          retry_after: error.retry_after_of(response.headers),
+          refusal: error.Refused,
+        )),
+      )
+  }
 }
 
 fn from_send(outcome: Result(a, send.SendError)) -> Result(a, DuvetError) {
