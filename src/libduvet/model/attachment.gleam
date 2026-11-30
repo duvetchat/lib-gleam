@@ -1,5 +1,6 @@
 import gleam/option.{type Option}
 import gleam/time/timestamp.{type Timestamp}
+import libduvet/model/attachment_kind.{type AttachmentKind}
 import libduvet/model/decoding
 
 /// A file: one sent with a message, or one of a user's or a space's files
@@ -18,6 +19,9 @@ pub type Attachment {
     deleted: Option(Bool),
     pending: Option(Bool),
     url: Option(String),
+    /// What it holds: [attachment_kind.file] from an API before end-to-end
+    /// encryption.
+    kind: AttachmentKind,
   )
 }
 
@@ -35,5 +39,6 @@ pub fn from_json(object: decoding.Object) -> Attachment {
     deleted: decoding.optional_bool(object, "deleted"),
     pending: decoding.optional_bool(object, "pending"),
     url: decoding.optional_string(object, "url"),
+    kind: attachment_kind.from_int(decoding.int_or(object, "kind", 0)),
   )
 }

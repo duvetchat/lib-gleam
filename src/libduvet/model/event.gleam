@@ -9,6 +9,7 @@ import gleam/time/timestamp.{type Timestamp}
 import libduvet/model/activity
 import libduvet/model/client_status.{type ClientStatus}
 import libduvet/model/decoding
+import libduvet/model/e2e
 import libduvet/model/encoding
 import libduvet/model/notification_level.{type NotificationLevel}
 import libduvet/model/notification_target.{type NotificationTarget}
@@ -949,7 +950,14 @@ pub fn conversation_member_remove_from_json(
 }
 
 pub type DMMessageDeleteEvent {
-  DMMessageDeleteEvent(id: String, conversation_id: String)
+  DMMessageDeleteEvent(
+    id: String,
+    conversation_id: String,
+    /// An encrypted message's tombstone, its entry in the queue, which the
+    /// core applies; a notice's deletion, and an API before end-to-end
+    /// encryption, have none.
+    entry: Option(e2e.MlsEntry),
+  )
 }
 
 pub fn dm_message_delete_from_json(
@@ -958,6 +966,8 @@ pub fn dm_message_delete_from_json(
   DMMessageDeleteEvent(
     id: decoding.string(object, "id"),
     conversation_id: decoding.string(object, "conversation_id"),
+    entry: decoding.optional_object(object, "entry")
+      |> option_map(e2e.mls_entry_from_json),
   )
 }
 

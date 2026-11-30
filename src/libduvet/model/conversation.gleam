@@ -99,7 +99,15 @@ pub type Conversation {
     created_at: Timestamp,
     updated_at: Timestamp,
     deleted_at: Option(Timestamp),
+    /// By the ID of their membership: the order the core's create_group takes
+    /// them in.
     members: List(ConversationMember),
+    /// Made before end-to-end encryption came: any member may make its group.
+    /// False from an API before it.
+    legacy: Bool,
+    /// Its MLS group, none without one, and from an event: a new conversation
+    /// has none yet.
+    mls: Option(ConversationGroup),
   )
 }
 
@@ -117,6 +125,36 @@ pub fn conversation_from_json(object: decoding.Object) -> Conversation {
       "members",
       conversation_member_from_json,
     ),
+    legacy: decoding.bool_or(object, "legacy", False),
+    mls: decoding.optional_object(object, "mls")
+      |> option_map(conversation_group_from_json),
+  )
+}
+
+/// A conversation's MLS group as its object shows it: its generation and
+/// epoch, its queue's last number and the number it's whole from, and the
+/// number from which this session's device has had a leaf in it, none without
+/// one. (It lives here, beside [Conversation], rather than in `model/e2e`,
+/// which imports this module.)
+pub type ConversationGroup {
+  ConversationGroup(
+    generation: Int,
+    epoch: Int,
+    last_seq: Int,
+    floor_seq: Int,
+    joined_seq: Option(Int),
+  )
+}
+
+pub fn conversation_group_from_json(
+  object: decoding.Object,
+) -> ConversationGroup {
+  ConversationGroup(
+    generation: decoding.int(object, "generation"),
+    epoch: decoding.int(object, "epoch"),
+    last_seq: decoding.int(object, "last_seq"),
+    floor_seq: decoding.int(object, "floor_seq"),
+    joined_seq: decoding.optional_int(object, "joined_seq"),
   )
 }
 
@@ -139,6 +177,20 @@ pub fn call_notice_from_json(object: decoding.Object) -> CallNotice {
     participants: decoding.string_list(object, "participants"),
     started_at: decoding.time(object, "started_at"),
     ended_at: decoding.time(object, "ended_at"),
+  )
+}
+
+/// What a history share's notice ([message_type.history_share]) says: with
+/// whom its author shared the conversation's history, and how far back (day,
+/// week, month or all).
+pub type ShareNotice {
+  ShareNotice(to_user_id: String, range: String)
+}
+
+pub fn share_notice_from_json(object: decoding.Object) -> ShareNotice {
+  ShareNotice(
+    to_user_id: decoding.string(object, "to_user_id"),
+    range: decoding.string(object, "range"),
   )
 }
 
@@ -165,10 +217,36 @@ pub type DirectMessage {
     attachments: Option(List(attachment.Attachment)),
     reactions: Option(List(message.MessageReaction)),
     sticker_attachment_id: Option(String),
+    /// The default sticker it is, by its ID (`<pack>/<sticker>`); None when it
+    /// isn't one. A message has one sticker at most: this or
+    /// [sticker_attachment_id].
+    default_sticker_id: Option(String),
     /// When it was pinned; None while it isn't.
     pinned_at: Option(Timestamp),
     /// What a call notice says about its call; None on every other message.
     call: Option(CallNotice),
+    /// What a history share's notice ([message_type.history_share]) says; None
+    /// on every other message.
+    history_share: Option(ShareNotice),
+    // An end-to-end encrypted message's own, None on a notice and from an API
+    // before encryption.
+    /// Its MLS message (standard base64), which the core opens. As a queue
+    /// entry, it's the entry's data, [id] its message_id, [author_id] its
+    /// sender_user and [sender_device_id] its sender_device.
+    ciphertext: Option(String),
+    /// Its number in its conversation's queue: its entry's.
+    seq: Option(Int),
+    /// When the API took it (Unix milliseconds): its entry's.
+    sent_at: Option(Int),
+    /// The group's generation it was made in.
+    generation: Option(Int),
+    /// The group's epoch it was made in.
+    epoch: Option(Int),
+    sender_device_id: Option(String),
+    /// When its author last edited it.
+    edited_at: Option(Timestamp),
+    /// Whom it mentions, as its sender listed them: empty when nobody.
+    mentions: List(String),
   )
 }
 
@@ -201,9 +279,20 @@ pub fn direct_message_from_json(object: decoding.Object) -> DirectMessage {
       object,
       "sticker_attachment_id",
     ),
+    default_sticker_id: decoding.optional_string(object, "default_sticker_id"),
     pinned_at: decoding.optional_time(object, "pinned_at"),
     call: decoding.optional_object(object, "call")
       |> option_map(call_notice_from_json),
+    history_share: decoding.optional_object(object, "history_share")
+      |> option_map(share_notice_from_json),
+    ciphertext: decoding.optional_string(object, "ciphertext"),
+    seq: decoding.optional_int(object, "seq"),
+    sent_at: decoding.optional_int(object, "sent_at"),
+    generation: decoding.optional_int(object, "generation"),
+    epoch: decoding.optional_int(object, "epoch"),
+    sender_device_id: decoding.optional_string(object, "sender_device_id"),
+    edited_at: decoding.optional_time(object, "edited_at"),
+    mentions: decoding.string_list_or_empty(object, "mentions"),
   )
 }
 
