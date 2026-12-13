@@ -5,7 +5,10 @@ Dart package's X.Y.Z has, so a version names the same features in both. What
 duvet_client hasn't released yet is under "Unreleased" here too, and gets its
 version when the Dart package does.
 
-## Unreleased
+## 3.3.0 – 2026-12-13
+
+The first version since 1.1.0 on Hex: 3.2.0 was never published on its own, so
+coming from 1.1.0, its changes below come with this one.
 
 ### Added
 

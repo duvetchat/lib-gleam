@@ -1,9 +1,8 @@
 # Parity with duvet-client
 
 Where `libduvet` stands against the Dart package in `../duvet-client`, which is
-the source of truth for behaviour. It stands at duvet_client 3.2.0 and its
-unreleased default stickers, and carries the same version number as the Dart
-package does for the same features (see [CHANGELOG.md](CHANGELOG.md)). `tool/parity.sh` extracts every public Dart
+the source of truth for behaviour. It stands at duvet_client 3.3.0, and
+carries the same version number as the Dart package does for the same features (see [CHANGELOG.md](CHANGELOG.md)). `tool/parity.sh` extracts every public Dart
 type, endpoint and client method and checks that each one has a line here; run
 it with `--strict` to fail while anything is still unported, or with `--write`
 to add lines for new Dart symbols (ticked lines are kept).
