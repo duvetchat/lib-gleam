@@ -37,8 +37,9 @@
 %%
 %% Method and Url are binaries, Headers a list of {binary, binary}, Pieces a
 %% list of binaries ([] for no body), OnProgress a fun of one argument (the
-%% bytes sent so far), OnActivity a fun of no arguments (any progress, the
-%% answer's bytes included).
+%% bytes sent so far), OnActivity a fun of two arguments (the answer's bytes
+%% received so far, and its length, -1 when it doesn't say), called once its
+%% head comes and after each piece of its body.
 %%
 %% Answers {ok, {Status, Headers, Body}} or {error, timeout} or
 %% {error, {network, Reason}}.
@@ -56,7 +57,9 @@ request(Method, Url, Headers, Pieces, Timeout, OnProgress, OnActivity) ->
                         ok = hackney:finish_send_body(Ref),
                         case hackney:start_response(Ref) of
                             {ok, Status, RespHeaders, ResponseRef} ->
-                                read_body(ResponseRef, Status, RespHeaders, [], 0, OnActivity);
+                                Total = content_length(RespHeaders),
+                                OnActivity(0, Total),
+                                read_body(ResponseRef, Status, RespHeaders, [], 0, Total, OnActivity);
                             {error, Reason} ->
                                 close_request(Ref),
                                 classify(Reason)
@@ -85,16 +88,33 @@ send_pieces(Ref, [Piece | Rest], Sent, OnProgress) ->
             {error, Reason}
     end.
 
-read_body(Ref, Status, Headers, Acc, Activity, OnActivity) ->
+read_body(Ref, Status, Headers, Acc, Received, Total, OnActivity) ->
     case hackney:stream_body(Ref) of
         {ok, Data} ->
-            OnActivity(),
-            read_body(Ref, Status, Headers, [Data | Acc], Activity + 1, OnActivity);
+            Received2 = Received + byte_size(Data),
+            OnActivity(Received2, Total),
+            read_body(Ref, Status, Headers, [Data | Acc], Received2, Total, OnActivity);
         done ->
             {ok, {Status, Headers, iolist_to_binary(lists:reverse(Acc))}};
         {error, Reason} ->
             close_request(Ref),
             classify(Reason)
+    end.
+
+%% The answer's Content-Length, -1 when it has none or it doesn't read.
+content_length([]) ->
+    -1;
+content_length([{Name, Value} | Rest]) ->
+    case string:lowercase(Name) of
+        <<"content-length">> ->
+            try binary_to_integer(string:trim(Value)) of
+                Length when Length >= 0 -> Length;
+                _ -> -1
+            catch
+                _:_ -> -1
+            end;
+        _ ->
+            content_length(Rest)
     end.
 
 close_request(Ref) ->

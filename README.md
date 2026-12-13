@@ -3,7 +3,8 @@
 A Gleam client for the [Duvet](https://duvet.chat) chat platform: the REST API,
 the WebSocket gateway and its voice and call signalling. It is a port of the
 Dart package in [`duvet-client`](../duvet-client), with the same wire behaviour
-and the same tests.
+and the same tests, and its version number: libduvet X.Y.Z has what
+duvet_client X.Y.Z has ([CHANGELOG.md](CHANGELOG.md)).
 
 It runs on the BEAM (Erlang/OTP), over hackney for HTTP and Gun for WebSocket.
 For JavaScript and TypeScript, see [`js/`](js/README.md): the same client compiled
@@ -195,3 +196,4 @@ The tests copy their fixtures from `duvet-client/test/fixtures`
 - `PARITY.md`: every public symbol of the Dart package and where it went.
   `tool/parity.sh --strict` fails while anything is unported.
 - `COMPATIBILITY.md`: the deliberate differences from the Dart package.
+- `CHANGELOG.md`: what each version brings, by duvet_client's version numbers.

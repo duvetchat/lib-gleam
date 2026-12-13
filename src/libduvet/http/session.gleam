@@ -3,6 +3,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/float
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import libduvet/api_router
@@ -33,6 +34,7 @@ type State {
     router: api_router.ApiRouter,
     transport: transport.Transport,
     timeout_ms: Int,
+    duvet_client: Option(String),
   )
 }
 
@@ -43,6 +45,7 @@ pub fn start(
   token: String,
   session_token: String,
   timeout_ms: Int,
+  duvet_client: Option(String),
 ) -> Session {
   let state =
     State(
@@ -51,6 +54,7 @@ pub fn start(
       router: router,
       transport: transport,
       timeout_ms: timeout_ms,
+      duvet_client: duvet_client,
     )
   let ready = process.new_subject()
   let _pid =
@@ -147,6 +151,7 @@ fn loop(state: State, subject: Subject(Message)) -> Nil {
                     action: "refresh session",
                     status_code: 401,
                     body: None,
+                    retry_after: None,
                   )),
                 ),
               )
@@ -198,9 +203,13 @@ fn refresh_with_retries(
 
 fn refresh_once(state: State) -> Result(transport.Response, error.DuvetError) {
   let url = api_router.url_from_path(state.router, "/api/auth/refresh", [])
-  let headers = case state.session_token == "" {
+  let session = case state.session_token == "" {
     True -> []
     False -> [#("X-Session-Token", state.session_token)]
+  }
+  let headers = case state.duvet_client {
+    Some(name) -> list.append(session, [#("X-Duvet-Client", name)])
+    None -> session
   }
   let request =
     transport.Request(method: "POST", url: url, headers: headers, body: [])
@@ -231,10 +240,18 @@ fn finish(
   response: transport.Response,
 ) -> #(Result(SignIn, error.DuvetError), State) {
   let body = transport.response_text(response)
+  let retry_after = error.retry_after_of(response.headers)
   case response.status {
     401 | 403 -> {
       #(
-        Error(error.auth("refresh session", response.status, body)),
+        Error(
+          error.AuthError(error.AuthFailure(
+            action: "refresh session",
+            status_code: response.status,
+            body: Some(body),
+            retry_after: retry_after,
+          )),
+        ),
         with_tokens(state, "", ""),
       )
     }
@@ -254,18 +271,23 @@ fn finish(
         )
       }
     }
-    _ -> #(Error(error.api("refresh session", response.status, body)), state)
+    _ -> #(
+      Error(
+        error.ApiError(error.ApiFailure(
+          action: "refresh session",
+          status_code: response.status,
+          body: Some(body),
+          retry_after: retry_after,
+          refusal: error.Refused,
+        )),
+      ),
+      state,
+    )
   }
 }
 
 fn with_tokens(state: State, token: String, session_token: String) -> State {
-  State(
-    token: token,
-    session_token: session_token,
-    router: state.router,
-    transport: state.transport,
-    timeout_ms: state.timeout_ms,
-  )
+  State(..state, token: token, session_token: session_token)
 }
 
 fn json_object(text: String) -> Result(decoding.Object, Nil) {

@@ -310,7 +310,6 @@ pub fn direct_message_parses_test() {
   let author = ["author_id"]
   parses("message_response", author, conversation.direct_message_from_json)
   parses("dm_message_create", author, conversation.direct_message_from_json)
-  parses("dm_message_update", author, conversation.direct_message_from_json)
   // A conversation's thread has a room's thread's shape.
   parses("thread_message", author, conversation.direct_message_from_json)
 }
@@ -744,6 +743,7 @@ fn events_table() -> List(#(String, String, List(String))) {
     #("VOICE_STATE_UPDATE", "voice_state_update_event", []),
     #("VOICE_JOINED", "voice_joined_event", []),
     #("VOICE_SESSION_REPLACED", "voice_session_replaced_event", []),
+    #("VOICE_MOVE", "voice_move_event", []),
     #("WEBRTC_ICE_CANDIDATE", "webrtc_ice_candidate_event", []),
     #("WEBRTC_RENEGOTIATE", "webrtc_renegotiate_event", []),
     #("WEBRTC_RENEGOTIATE_ANSWER", "webrtc_renegotiate_answer_event", []),
@@ -754,6 +754,10 @@ fn events_table() -> List(#(String, String, List(String))) {
     #("MEMBER_ROLE_REMOVE", "member_role_remove_event", []),
     #("SPACE_MEMBER_ADD", "space_member_add_event", []),
     #("SPACE_MEMBER_REMOVE", "space_member_remove_event", []),
+    #("SPACE_MEMBER_UPDATE", "space_member_update_event", []),
+    #("SPACE_BAN_ADD", "space_ban", []),
+    #("SPACE_BAN_REMOVE", "space_ban_remove_event", []),
+    #("NOTIFICATION_SETTINGS_UPDATE", "notification_settings_update_event", []),
     #("SPACE_EMOJI_CREATE", "space_emoji", []),
     #("SPACE_EMOJI_UPDATE", "space_emoji", []),
     #("SPACE_EMOJI_DELETE", "space_emoji", []),
@@ -771,7 +775,7 @@ fn events_table() -> List(#(String, String, List(String))) {
     #("CONVERSATION_MEMBER_ADD", "conversation_member_add_event", []),
     #("CONVERSATION_MEMBER_REMOVE", "conversation_member_remove_event", []),
     #("DM_MESSAGE_CREATE", "dm_message_create", ["author_id"]),
-    #("DM_MESSAGE_UPDATE", "dm_message_update", ["author_id"]),
+    #("DM_MESSAGE_UPDATE", "dm_message_edit_event", []),
     #("DM_MESSAGE_DELETE", "dm_message_delete_event", []),
     #("DM_REACTION_ADD", "dm_reaction_add_event", []),
     #("DM_REACTION_REMOVE", "dm_reaction_remove_event", []),
@@ -791,8 +795,20 @@ fn events_table() -> List(#(String, String, List(String))) {
     #("ROOM_REORDER", "room_reorder_event", []),
     #("USER_ACTIVITY_UPDATE", "user_activity_update_event", []),
     #("TEAM_INVITE_CREATE", "team_invite_create_event", []),
+    #("TEAM_UPDATE", "team", []),
     #("VOICE_VIDEO_REFUSED", "voice_video_refused_event", []),
     #("STORAGE_TRANSFER_UPDATE", "storage_transfer_update_event", []),
+    // End-to-end encryption's.
+    #("MLS_COMMIT", "mls_commit_event", []),
+    // The API's MlsProposal is MlsCommit.
+    #("MLS_PROPOSAL", "mls_commit_event", []),
+    #("MLS_WELCOME", "mls_welcome_event", []),
+    #("DEVICE_MESSAGE", "device_message_event", []),
+    #("KEY_PACKAGES_LOW", "key_packages_low_event", []),
+    #("DEVICE_ADD", "device_add_event", []),
+    #("DEVICE_REMOVE", "device_remove_event", []),
+    #("IDENTITY_UPDATE", "identity_update_event", []),
+    #("HISTORY_SHARE_CREATE", "history_share_create_event", []),
   ]
 }
 
@@ -887,6 +903,12 @@ pub fn the_events_added_after_1_0_1_are_their_own_test() {
     #("ROOM_REORDER", "room_reorder_event"),
     #("USER_ACTIVITY_UPDATE", "user_activity_update_event"),
     #("TEAM_INVITE_CREATE", "team_invite_create_event"),
+    #("TEAM_UPDATE", "team"),
+    #("SPACE_MEMBER_UPDATE", "space_member_update_event"),
+    #("SPACE_BAN_ADD", "space_ban"),
+    #("SPACE_BAN_REMOVE", "space_ban_remove_event"),
+    #("NOTIFICATION_SETTINGS_UPDATE", "notification_settings_update_event"),
+    #("VOICE_MOVE", "voice_move_event"),
     #("VOICE_VIDEO_REFUSED", "voice_video_refused_event"),
     #("STORAGE_TRANSFER_UPDATE", "storage_transfer_update_event"),
     #("CALL_OUTGOING", "call_outgoing_event"),
@@ -1539,12 +1561,11 @@ pub fn space_create_room_read_states_test() {
   let full =
     dispatch("SPACE_CREATE", fixtures.load("space_create_event", "full"))
   let assert envelope.SpaceCreateEvent(created) = full
-  let assert Ok(state) =
-    dict.get(created.read_states, "12020202-0202-7002-8002-020202020202")
+  let assert [#(_, state)] = dict.to_list(created.read_states)
   should.equal(#(state.unread, state.last_read, state.last_msg), #(
     True,
-    Some("10020202-0202-7002-8002-020202020202"),
-    Some("11020202-0202-7002-8002-020202020202"),
+    Some("s-string"),
+    Some("s-string"),
   ))
   let nulls =
     dispatch("SPACE_CREATE", fixtures.load("space_create_event", "nulls"))
@@ -1553,11 +1574,12 @@ pub fn space_create_room_read_states_test() {
 }
 
 pub fn room_create_carries_the_rooms_read_state_test() {
-  let full = dispatch("ROOM_CREATE", fixtures.load("room", "full"))
+  let full = dispatch("ROOM_CREATE", fixtures.load("room_create_event", "full"))
   let assert envelope.RoomCreateEvent(room) = full
   let assert Some(read_state) = room.read_state
   should.be_true(read_state.unread)
-  let nulls = dispatch("ROOM_CREATE", fixtures.load("room", "nulls"))
+  let nulls =
+    dispatch("ROOM_CREATE", fixtures.load("room_create_event", "nulls"))
   let assert envelope.RoomCreateEvent(plain) = nulls
   should.equal(plain.read_state, None)
 }
@@ -1742,7 +1764,7 @@ pub fn space_create_voice_room_states_test() {
   let assert Some(states) = created.voice_states
   let assert [state] = states
   should.equal(#(state.muted, state.camera, state.version), #(True, True, 2))
-  should.equal(state.watching, ["11020202-0202-7002-8002-020202020202"])
+  should.equal(state.watching, ["12020202-0202-7002-8002-020202020202"])
   let nulls =
     dispatch("SPACE_CREATE", fixtures.load("space_create_event", "nulls"))
   let assert envelope.SpaceCreateEvent(empty) = nulls

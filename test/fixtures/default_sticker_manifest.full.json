@@ -1,0 +1,31 @@
+{
+  "packs": [
+    {
+      "id": "s-string",
+      "name": "s-string",
+      "stickers": [
+        {
+          "id": "s-string",
+          "name": "s-string",
+          "tags": [
+            "s-string"
+          ],
+          "files": {
+            "svg": {
+              "light": "s-string",
+              "dark": "s-string"
+            },
+            "webp": {
+              "light": "s-string",
+              "dark": "s-string"
+            },
+            "still": {
+              "light": "s-string",
+              "dark": "s-string"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

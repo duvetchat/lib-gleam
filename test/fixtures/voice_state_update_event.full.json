@@ -9,5 +9,7 @@
   "version": 2,
   "watching": [
     "s-string"
-  ]
+  ],
+  "server_muted": true,
+  "server_deafened": true
 }

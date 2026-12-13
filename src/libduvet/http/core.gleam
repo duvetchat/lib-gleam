@@ -1,4 +1,5 @@
 import gleam/bit_array
+import gleam/dict
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
@@ -6,6 +7,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import libduvet/api_router
 import libduvet/error.{type DuvetError}
 import libduvet/http/multipart.{type FilePart}
@@ -32,6 +34,9 @@ pub type Core {
     session: Session,
     auth: AuthMode,
     timeout_ms: Int,
+    /// What the app is (`android/1.1.0`), sent as `X-Duvet-Client` with every
+    /// request, renewals included; none sends no header.
+    duvet_client: Option(String),
   )
 }
 
@@ -42,13 +47,22 @@ pub fn start(
   session_token: String,
   timeout_ms: Int,
   auth: AuthMode,
+  duvet_client: Option(String),
 ) -> Core {
   Core(
     router: router,
     transport: transport,
-    session: session.start(transport, router, token, session_token, timeout_ms),
+    session: session.start(
+      transport,
+      router,
+      token,
+      session_token,
+      timeout_ms,
+      duvet_client,
+    ),
     auth: auth,
     timeout_ms: timeout_ms,
+    duvet_client: duvet_client,
   )
 }
 
@@ -57,6 +71,16 @@ pub type Body {
   NoBody
   JsonBody(value: json.Json)
   MultipartBody(fields: List(#(String, String)), files: List(FilePart))
+  /// A multipart form whose [values] are lists' values, each field repeated
+  /// (see `multipart.encode_with_values`), between its fields and its files.
+  FormBody(
+    fields: List(#(String, String)),
+    values: List(#(String, String)),
+    files: List(FilePart),
+  )
+  /// The bytes as they are, `application/octet-stream`: a history package's
+  /// parts, the backup's segments.
+  BytesBody(bytes: BitArray)
 }
 
 /// What a request may say beyond its method, path and body.
@@ -68,11 +92,14 @@ pub type Meta(a) {
     timeout: Int,
     on_progress: Option(fn(Int, Int) -> Nil),
     abort: Option(Subject(a)),
+    /// Whether the path is taken as it is, outside `/api`, as the API serves
+    /// its attachments and its default stickers' files.
+    root: Bool,
   )
 }
 
 /// The defaults: no query, renewal on, the client's timeout, no progress, no
-/// abort.
+/// abort, a path under `/api`.
 pub fn default_meta(core: Core) -> Meta(a) {
   Meta(
     query: [],
@@ -80,6 +107,7 @@ pub fn default_meta(core: Core) -> Meta(a) {
     timeout: core.timeout_ms,
     on_progress: None,
     abort: None,
+    root: False,
   )
 }
 
@@ -90,6 +118,7 @@ pub fn with_query(meta: Meta(a), query: List(#(String, String))) -> Meta(a) {
     timeout: meta.timeout,
     on_progress: meta.on_progress,
     abort: meta.abort,
+    root: meta.root,
   )
 }
 
@@ -100,6 +129,7 @@ pub fn with_renew(meta: Meta(a), renew: Bool) -> Meta(a) {
     timeout: meta.timeout,
     on_progress: meta.on_progress,
     abort: meta.abort,
+    root: meta.root,
   )
 }
 
@@ -110,6 +140,7 @@ pub fn with_timeout(meta: Meta(a), timeout: Int) -> Meta(a) {
     timeout: timeout,
     on_progress: meta.on_progress,
     abort: meta.abort,
+    root: meta.root,
   )
 }
 
@@ -123,6 +154,7 @@ pub fn with_progress(
     timeout: meta.timeout,
     on_progress: Some(on_progress),
     abort: meta.abort,
+    root: meta.root,
   )
 }
 
@@ -133,7 +165,13 @@ pub fn with_abort(meta: Meta(a), abort: Subject(b)) -> Meta(b) {
     timeout: meta.timeout,
     on_progress: meta.on_progress,
     abort: Some(abort),
+    root: meta.root,
   )
+}
+
+/// The meta with its path taken as it is, outside `/api`.
+pub fn with_root(meta: Meta(a)) -> Meta(a) {
+  Meta(..meta, root: True)
 }
 
 /// Sends a request to the API with the session's headers, and fails unless it
@@ -159,6 +197,8 @@ pub fn request(
       body,
       meta.query,
       core.auth,
+      root: meta.root,
+      duvet_client: core.duvet_client,
     )
   case send_once(core, sent, meta) {
     Error(failure) -> Error(failure)
@@ -185,6 +225,8 @@ pub fn request(
                   body,
                   meta.query,
                   core.auth,
+                  root: meta.root,
+                  duvet_client: core.duvet_client,
                 )
               case send_once(core, resent, meta) {
                 Error(failure) -> Error(failure)
@@ -216,9 +258,18 @@ pub fn build(
   body: Body,
   query: List(#(String, String)),
   mode: AuthMode,
+  root root: Bool,
+  duvet_client duvet_client: Option(String),
 ) -> Built {
-  let url = api_router.url_from_path(router, path, query)
-  let auth = auth_headers(token, session_token, mode)
+  let url = case root {
+    True -> api_router.root_url(router, path, query)
+    False -> api_router.url_from_path(router, path, query)
+  }
+  let auth =
+    list.append(
+      auth_headers(token, session_token, mode),
+      client_header(duvet_client),
+    )
   case body {
     NoBody -> Built(method: method, url: url, headers: auth, pieces: [])
     JsonBody(value) -> {
@@ -228,6 +279,31 @@ pub fn build(
         url: url,
         headers: with_length(
           list.append(auth, [#("Content-Type", "application/json")]),
+          pieces,
+        ),
+        pieces: pieces,
+      )
+    }
+    BytesBody(bytes) -> {
+      let pieces = multipart.pieces(bytes)
+      Built(
+        method: method,
+        url: url,
+        headers: with_length(
+          list.append(auth, [#("Content-Type", "application/octet-stream")]),
+          pieces,
+        ),
+        pieces: pieces,
+      )
+    }
+    FormBody(fields:, values:, files:) -> {
+      let form = multipart.encode_with_values(fields, values, files)
+      let pieces = multipart.pieces(form.body)
+      Built(
+        method: method,
+        url: url,
+        headers: with_length(
+          list.append(auth, [#("Content-Type", form.content_type)]),
           pieces,
         ),
         pieces: pieces,
@@ -258,6 +334,78 @@ fn with_length(
   let length =
     list.fold(pieces, 0, fn(total, piece) { total + bit_array.byte_size(piece) })
   list.append(headers, [#("content-length", int.to_string(length))])
+}
+
+/// The file at [url], a URL the API signed (a history part's, a backup
+/// segment's, an encrypted attachment's); one without a host is the API's.
+/// It goes with none of the app's headers, no `Authorization`,
+/// `X-Session-Token` or `X-Duvet-Client`: a redirect would carry them to the
+/// storage's host. [on_receive] hears the bytes received so far and their
+/// total, -1 when the answer doesn't say, and it fails with a timeout when the
+/// client's timeout passes without progress. A refusal (a signature expired)
+/// is an [error.ApiError] with its `Retry-After`, never an [error.AuthError]:
+/// it says nothing of the session (Dart's `E2eApi.signedFile`).
+pub fn signed_file(
+  core: Core,
+  url: String,
+  on_receive: Option(send.Progress),
+  abort: Option(Subject(a)),
+) -> Result(BitArray, DuvetError) {
+  let request =
+    transport.Request(
+      method: "GET",
+      url: signed_url(core.router, url),
+      headers: [],
+      body: [],
+    )
+  case
+    send.send_receiving(
+      core.transport,
+      request,
+      core.timeout_ms,
+      abort,
+      None,
+      on_receive,
+    )
+    |> map_send_error
+  {
+    Error(failure) -> Error(failure)
+    Ok(response) if response.status >= 200 && response.status < 300 ->
+      Ok(response.body)
+    Ok(response) ->
+      Error(
+        error.ApiError(error.ApiFailure(
+          action: "download a signed file",
+          status_code: response.status,
+          body: Some(body_text(response)),
+          retry_after: error.retry_after_of(response.headers),
+          refusal: error.Refused,
+        )),
+      )
+  }
+}
+
+/// [url] resolved against the API's root, as Dart's `Uri.resolve` does: an
+/// absolute URL stays as it is.
+pub fn signed_url(router: api_router.ApiRouter, url: String) -> String {
+  case
+    string.starts_with(url, "http://") || string.starts_with(url, "https://")
+  {
+    True -> url
+    False ->
+      case string.starts_with(url, "/") {
+        True -> api_router.root_url(router, url, [])
+        False -> api_router.root_url(router, "/" <> url, [])
+      }
+  }
+}
+
+/// `X-Duvet-Client`, what the app is, when it says.
+pub fn client_header(duvet_client: Option(String)) -> List(#(String, String)) {
+  case duvet_client {
+    Some(name) -> [#("X-Duvet-Client", name)]
+    None -> []
+  }
 }
 
 /// The session's headers: the access token as a bearer token, and the session
@@ -323,10 +471,206 @@ pub fn assert_ok(
   action: String,
 ) -> Result(transport.Response, DuvetError) {
   let body = body_text(response)
+  let retry_after = error.retry_after_of(response.headers)
   case response.status {
     status if status >= 200 && status < 300 -> Ok(response)
-    401 | 403 -> Error(error.auth(action, response.status, body))
-    status -> Error(error.api(action, status, body))
+    401 | 403 ->
+      Error(
+        error.AuthError(error.AuthFailure(
+          action: action,
+          status_code: response.status,
+          body: Some(body),
+          retry_after: retry_after,
+        )),
+      )
+    status -> Error(refusal(action, status, body, retry_after))
+  }
+}
+
+/// The refusal a status and a body are: those end-to-end encryption, and an
+/// account's deletion, tell apart, with what each carries, as Dart's
+/// `_refusal` reads them; any other an [error.Refused]. A body without what its
+/// error carries reads as any other.
+pub fn refusal(
+  action: String,
+  status: Int,
+  body: String,
+  retry_after: Option(Int),
+) -> DuvetError {
+  let object = case
+    json.parse(from: body, using: decode.dict(decode.string, decode.dynamic))
+  {
+    Ok(object) -> Some(object)
+    Error(_) -> None
+  }
+  let text = fn(key) {
+    case object {
+      Some(object) -> field_string(object, key)
+      None -> None
+    }
+  }
+  let number = fn(key) {
+    case object {
+      Some(object) -> field_int(object, key)
+      None -> None
+    }
+  }
+  let has = fn(key) {
+    case object {
+      Some(object) -> dict.has_key(object, key)
+      None -> False
+    }
+  }
+  let error_text = text("error")
+  let #(refusal, retry_after) = case status, error_text {
+    426, _ -> #(
+      error.UpdateRequired(client: text("client"), minimum: text("minimum")),
+      retry_after,
+    )
+    503, Some("encrypted conversations are paused") -> #(
+      error.Paused,
+      Some(option.unwrap(retry_after, 60)),
+    )
+    409, Some("stale message") ->
+      case number("generation"), number("epoch") {
+        Some(generation), Some(epoch) -> #(
+          error.StaleMessage(generation:, epoch:),
+          retry_after,
+        )
+        _, _ -> #(error.Refused, retry_after)
+      }
+    409, Some("another commit took this epoch") ->
+      case number("generation"), number("epoch") {
+        Some(generation), Some(epoch) -> #(
+          error.EpochTaken(generation:, epoch:),
+          retry_after,
+        )
+        _, _ -> #(error.Refused, retry_after)
+      }
+    409, Some("identity changed") ->
+      case has("identity_key") {
+        True -> #(
+          error.IdentityChanged(identity_key: text("identity_key")),
+          retry_after,
+        )
+        False -> #(error.Refused, retry_after)
+      }
+    409, Some("device list changed") ->
+      case text("device_list"), number("version") {
+        Some(device_list), Some(version) -> #(
+          error.DeviceListChanged(device_list:, version:),
+          retry_after,
+        )
+        _, _ -> #(error.Refused, retry_after)
+      }
+    422, Some("commit refused") ->
+      case text("code") {
+        Some(code) -> #(error.CommitRefused(code:), retry_after)
+        None -> #(error.Refused, retry_after)
+      }
+    _, _ ->
+      case status, object {
+        409, Some(object) ->
+          case
+            dict.has_key(object, "spaces") && dict.has_key(object, "teams"),
+            dict.has_key(object, "conversations")
+          {
+            True, _ -> #(
+              error.AccountOwnsPlaces(
+                spaces: owned_places(object, "spaces"),
+                teams: owned_places(object, "teams"),
+              ),
+              retry_after,
+            )
+            False, True -> #(
+              error.StatementsNeeded(conversations: strings(
+                object,
+                "conversations",
+              )),
+              retry_after,
+            )
+            False, False -> #(error.Refused, retry_after)
+          }
+        400, Some(object) ->
+          case field_string(object, "conversation_id") {
+            Some(conversation_id) -> #(
+              error.LeaveRefused(conversation_id:),
+              retry_after,
+            )
+            None -> #(error.Refused, retry_after)
+          }
+        _, _ -> #(error.Refused, retry_after)
+      }
+  }
+  error.ApiError(error.ApiFailure(
+    action: action,
+    status_code: status,
+    body: Some(body),
+    retry_after: retry_after,
+    refusal: refusal,
+  ))
+}
+
+fn field_string(object: decoding.Object, key: String) -> Option(String) {
+  case dict.get(object, key) {
+    Ok(value) ->
+      case decode.run(value, decode.string) {
+        Ok(text) -> Some(text)
+        Error(_) -> None
+      }
+    Error(Nil) -> None
+  }
+}
+
+fn field_int(object: decoding.Object, key: String) -> Option(Int) {
+  case dict.get(object, key) {
+    Ok(value) ->
+      case decode.run(value, decode.int) {
+        Ok(number) -> Some(number)
+        Error(_) -> None
+      }
+    Error(Nil) -> None
+  }
+}
+
+/// A list of strings at [key], leaving out what isn't one; Go writes an empty
+/// list as null.
+fn strings(object: decoding.Object, key: String) -> List(String) {
+  case dict.get(object, key) {
+    Ok(value) ->
+      case decode.run(value, decode.list(decode.dynamic)) {
+        Ok(items) ->
+          list.filter_map(items, fn(item) {
+            decode.run(item, decode.string) |> result_map_error(fn(_) { Nil })
+          })
+        Error(_) -> []
+      }
+    Error(Nil) -> []
+  }
+}
+
+/// The Spaces or Teams a deletion's 409 lists, each an `{id, name}`.
+fn owned_places(
+  object: decoding.Object,
+  key: String,
+) -> List(error.OwnedPlace) {
+  case dict.get(object, key) {
+    Ok(value) ->
+      case decode.run(value, decode.list(decode.dynamic)) {
+        Ok(items) ->
+          list.filter_map(items, fn(item) {
+            case decode.run(item, decode.dict(decode.string, decode.dynamic)) {
+              Ok(place) ->
+                case field_string(place, "id"), field_string(place, "name") {
+                  Some(id), Some(name) -> Ok(error.OwnedPlace(id:, name:))
+                  _, _ -> Error(Nil)
+                }
+              Error(_) -> Error(Nil)
+            }
+          })
+        Error(_) -> []
+      }
+    Error(Nil) -> []
   }
 }
 

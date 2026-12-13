@@ -30,6 +30,8 @@ SOURCES = [
     ("REST types", "lib/models/rest_types.dart", "type"),
     ("Gateway envelope", "lib/models/gateway_envelope.dart", "type"),
     ("REST endpoints", "lib/http/methods.dart", "method"),
+    ("End-to-end encryption", "lib/models/e2e_types.dart", "type"),
+    ("End-to-end encryption routes", "lib/http/e2e.dart", "method"),
     ("Gateway client", "lib/gateway/client.dart", "method"),
     ("Gateway manager", "lib/gateway/manager.dart", "method"),
     ("Gateway events", "lib/gateway/events.dart", "method"),

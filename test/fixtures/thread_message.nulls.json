@@ -12,6 +12,7 @@
   "components": [],
   "type": 2,
   "sticker_attachment_id": null,
+  "default_sticker_id": null,
   "member_alias": null,
   "attachments": [],
   "reactions": [],

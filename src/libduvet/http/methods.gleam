@@ -17,9 +17,12 @@ import libduvet/model/attachment
 import libduvet/model/conversation
 import libduvet/model/conversation_type
 import libduvet/model/decoding
+import libduvet/model/default_sticker
 import libduvet/model/embed
 import libduvet/model/message
 import libduvet/model/message_type
+import libduvet/model/notification_level.{type NotificationLevel}
+import libduvet/model/notification_target.{type NotificationTarget}
 import libduvet/model/rest
 import libduvet/model/room_type.{type RoomType}
 import libduvet/model/space
@@ -82,20 +85,32 @@ pub fn send_verification_email(
   )
 }
 
+/// Sets a new password with the token its email gave, which ends every session
+/// of the user. [remove_devices] removes every device of theirs too, with what
+/// they hold for end-to-end encryption: for whoever lost them.
 pub fn reset_password(
   client: client.RestClient,
   token: String,
   password: String,
+  remove_devices remove_devices: Bool,
 ) -> Result(Nil, DuvetError) {
   request_void(
     client,
     "POST",
     "/api/auth/reset-password",
     "reset password",
-    json_body([
-      #("token", json.string(token)),
-      #("password", json.string(password)),
-    ]),
+    json_body(
+      list.flatten([
+        [
+          #("token", json.string(token)),
+          #("password", json.string(password)),
+        ],
+        case remove_devices {
+          True -> [#("remove_devices", json.bool(True))]
+          False -> []
+        },
+      ]),
+    ),
     without_renewal(client),
   )
 }
@@ -205,6 +220,25 @@ pub fn delete_space(
   )
 }
 
+/// Hands the space on to [user_id], one of its members who is a person, which
+/// only its owner may do (anyone else gets a 403). The owner stays a member
+/// with their roles. Its members get SPACE_UPDATE with the new owner.
+pub fn transfer_space_ownership(
+  client: client.RestClient,
+  space_id: String,
+  user_id: String,
+) -> Result(space.GatewaySpace, DuvetError) {
+  request_model(
+    client,
+    "PUT",
+    "/api/spaces/" <> space_id <> "/owner",
+    "transfer space ownership",
+    json_body([#("user_id", json.string(user_id))]),
+    client_default_meta(client),
+    space.space_from_json,
+  )
+}
+
 /// A page of the space's members, by their highest role and then their ID.
 pub fn get_space_members(
   client: client.RestClient,
@@ -251,8 +285,176 @@ pub fn leave_space(
   )
 }
 
+// ---------------------------------------------------------------------------
+// Kicks and bans
+// ---------------------------------------------------------------------------
+
+/// Removes a member from the space (needs Kick Members): [member_id] is their
+/// member ID, as [get_space_members] gives it. They can join it again. Nobody
+/// kicks the space's owner or themselves, and anyone but the owner kicks only
+/// a member whose highest role is below their own (a 403 otherwise; a member
+/// gone already, a 404). The space's members get SPACE_MEMBER_REMOVE, and the
+/// member SPACE_DELETE.
+pub fn kick_member(
+  client: client.RestClient,
+  space_id: String,
+  member_id: String,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "DELETE",
+    "/api/spaces/" <> space_id <> "/members/" <> member_id,
+    "kick member",
+    core.NoBody,
+    client_default_meta(client),
+  )
+}
+
+/// A ban [ban_user] answers, and whether it's new ([created], a 201): a user
+/// banned already keeps the ban they had, its reason included (a 200).
+pub type BanAnswer {
+  BanAnswer(ban: rest.SpaceBan, created: Bool)
+}
+
+/// Bans [user_id] from the space (needs Ban Members), with [reason] or none:
+/// the API trims it and takes 512 characters at most, counted as Unicode code
+/// points (a 400 past that), and an empty one is none. A member is removed
+/// from the space as [kick_member] removes them, with its refusals, and a user
+/// who isn't one can be banned too; neither can join until [unban_user] lifts
+/// the ban.
+pub fn ban_user(
+  client: client.RestClient,
+  space_id: String,
+  user_id: String,
+  reason reason: Option(String),
+) -> Result(BanAnswer, DuvetError) {
+  let body = case reason {
+    Some(text) if text != "" -> json_body([#("reason", json.string(text))])
+    _ -> core.NoBody
+  }
+  client.request(
+    client,
+    "PUT",
+    "/api/spaces/" <> space_id <> "/bans/" <> user_id,
+    "ban user",
+    body,
+    client_default_meta(client),
+  )
+  |> result.try(fn(response) {
+    result.map(core.decode_map(response), fn(object) {
+      BanAnswer(
+        ban: rest.space_ban_from_json(object),
+        created: response.status == 201,
+      )
+    })
+  })
+}
+
+/// Lifts [user_id]'s ban from the space (needs Ban Members): they can join it
+/// again. A user who isn't banned is a 404 (`ban not found`).
+pub fn unban_user(
+  client: client.RestClient,
+  space_id: String,
+  user_id: String,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "DELETE",
+    "/api/spaces/" <> space_id <> "/bans/" <> user_id,
+    "unban user",
+    core.NoBody,
+    client_default_meta(client),
+  )
+}
+
+/// A page of the space's bans (needs Ban Members), by the banned users' IDs:
+/// [count] of them, 1 to 100 (Dart's default is 50), from after the user ID
+/// [after] (from the first without it). The next page starts after the last
+/// one's `user_id`, and a page shorter than [count] is the last.
+pub fn get_space_bans(
+  client: client.RestClient,
+  space_id: String,
+  after after: Option(String),
+  count count: Int,
+) -> Result(List(rest.SpaceBan), DuvetError) {
+  let meta =
+    client_default_meta(client)
+    |> core.with_query(
+      list.flatten([
+        [#("count", int.to_string(count))],
+        case after {
+          Some(value) -> [#("after", value)]
+          None -> []
+        },
+      ]),
+    )
+  request_list(
+    client,
+    "GET",
+    "/api/spaces/" <> space_id <> "/bans",
+    "get space bans",
+    meta,
+    rest.space_ban_from_json,
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Voice moderation
+// ---------------------------------------------------------------------------
+
+/// Mutes, deafens, moves or disconnects a member in the space's voice rooms:
+/// [member_id] is their member ID, as [get_space_members] gives it. Answers
+/// the member as the request leaves them.
+///
+/// [muted] and [deafened] (needs Mute Members) set a moderator's mute and
+/// deafen, which hold in every voice room of the space until someone lifts
+/// them; the space's members get SPACE_MEMBER_UPDATE. [room_id] (needs Move
+/// Members) moves them to that voice room of the space, which both of you can
+/// join, and their session gets VOICE_MOVE; [disconnect] takes them out of
+/// voice instead, with VOICE_SESSION_REPLACED (`"disconnected"`). Only the
+/// arguments given are sent, at least one of them (a 400 otherwise), and
+/// [room_id] with [disconnect] is an `InvalidArgument`, with nothing sent. A
+/// move or a disconnect of a member who isn't in voice does nothing. Nobody
+/// acts on the space's owner or themselves, and anyone but the owner only on
+/// a member whose highest role is below their own (a 403).
+pub fn set_member_voice(
+  client: client.RestClient,
+  space_id: String,
+  member_id: String,
+  muted muted: Option(Bool),
+  deafened deafened: Option(Bool),
+  room_id room_id: Option(String),
+  disconnect disconnect: Bool,
+) -> Result(space.GatewayMember, DuvetError) {
+  let both = room_id != None && disconnect
+  use <- refuse_when(both, "a member is moved to roomId or disconnected")
+  request_model(
+    client,
+    "PATCH",
+    "/api/spaces/" <> space_id <> "/members/" <> member_id <> "/voice",
+    "set member voice",
+    json_body(
+      list.flatten([
+        optional_bool("muted", muted),
+        optional_bool("deafened", deafened),
+        // A null room disconnects them; left out, they stay where they are.
+        case room_id, disconnect {
+          Some(room), _ -> [#("room_id", json.string(room))]
+          None, True -> [#("room_id", json.null())]
+          None, False -> []
+        },
+      ]),
+    ),
+    client_default_meta(client),
+    space.member_from_json,
+  )
+}
+
 /// Updates the space. A new banner or icon, or removing one, sends a multipart
-/// form; anything else goes as JSON.
+/// form; anything else goes as JSON. [default_notifications] is what its
+/// members are notified of until they choose: `notification_level.all` or
+/// `notification_level.mentions` (anything else is an `InvalidArgument`, and
+/// nothing is sent).
 pub fn update_space(
   client: client.RestClient,
   space_id: String,
@@ -263,8 +465,15 @@ pub fn update_space(
   icon icon: Option(FilePart),
   remove_banner remove_banner: Bool,
   remove_icon remove_icon: Bool,
+  default_notifications default_notifications: Option(NotificationLevel),
   on_progress on_progress: Option(fn(Int, Int) -> Nil),
 ) -> Result(decoding.Object, DuvetError) {
+  let refused = case default_notifications {
+    Some(level) ->
+      level != notification_level.all && level != notification_level.mentions
+    None -> False
+  }
+  use <- refuse_when(refused, "defaultNotifications must be all or mentions")
   let path = "/api/spaces/" <> space_id
   let meta = with_progress(client_default_meta(client), on_progress)
   let multipart_body =
@@ -284,6 +493,15 @@ pub fn update_space(
             },
             case locale {
               Some(value) -> [#("locale", json.string(value))]
+              None -> []
+            },
+            case default_notifications {
+              Some(level) -> [
+                #(
+                  "default_notifications",
+                  json.int(notification_level.value(level)),
+                ),
+              ]
               None -> []
             },
           ]),
@@ -312,6 +530,15 @@ pub fn update_space(
           case remove_icon {
             True -> [#("remove_icon", "true")]
             False -> []
+          },
+          case default_notifications {
+            Some(level) -> [
+              #(
+                "default_notifications",
+                int.to_string(notification_level.value(level)),
+              ),
+            ]
+            None -> []
           },
         ])
       let files =
@@ -812,7 +1039,12 @@ pub type SendMessageOptions(a) {
     allowed_mentions: Option(message.AllowedMentions),
     files: List(FilePart),
     embeds: List(embed.Embed),
+    /// A Space's sticker, by its attachment's ID.
     sticker_attachment_id: Option(String),
+    /// A default sticker, by its ID (`<pack>/<sticker>`): a message has one
+    /// sticker at most, this or [sticker_attachment_id], and the API refuses
+    /// both, and an unknown one, with a 400.
+    default_sticker_id: Option(String),
     on_progress: Option(fn(Int, Int) -> Nil),
     abort: Option(Subject(a)),
   )
@@ -826,13 +1058,15 @@ pub fn send_message_options() -> SendMessageOptions(a) {
     files: [],
     embeds: [],
     sticker_attachment_id: None,
+    default_sticker_id: None,
     on_progress: None,
     abort: None,
   )
 }
 
 /// Sends a message to the room. With files, it goes as a multipart form, which
-/// carries no embeds or sticker.
+/// carries no embeds. Its sticker is a Space's (`sticker_attachment_id`) or a
+/// default one (`default_sticker_id`), one at most.
 pub fn send_message(
   client: client.RestClient,
   room_id: String,
@@ -878,6 +1112,38 @@ pub fn update_message(
     client_default_meta(client),
     message.from_json,
   )
+}
+
+/// The image of the custom emoji [emoji_id], of any space, which anyone may
+/// load with no session (`/emojis/<id>`, which sends it on to its
+/// attachment): how to draw a `<:id:>` of a message whose emoji the user's
+/// spaces don't have. One that's gone is a 404.
+pub fn emoji_image_url(client: client.RestClient, emoji_id: String) -> String {
+  api_router.root_url(
+    client.router(client),
+    "/emojis/" <> api_router.encode_component(emoji_id),
+    [],
+  )
+}
+
+/// A new link to the attachment [attachment_id], signed for another 24 hours,
+/// as the API gives it: a path on its host, as a message's attachments have
+/// it (`/attachments/<id>?sig=…&exp=…`, `exp` in Unix seconds). Whoever can
+/// see the attachment's message gets one; anyone else gets a 404, as for an
+/// attachment that isn't there.
+pub fn resign_attachment(
+  client: client.RestClient,
+  attachment_id: String,
+) -> Result(String, DuvetError) {
+  request_map(
+    client,
+    "POST",
+    "/attachments/" <> api_router.encode_component(attachment_id) <> "/resign",
+    "resign attachment",
+    core.NoBody,
+    core.with_root(client_default_meta(client)),
+  )
+  |> result.map(fn(object) { decoding.string(object, "url") })
 }
 
 /// Tells the room the user is typing. Failures are ignored.
@@ -971,11 +1237,17 @@ pub fn add_room_reaction(
   )
 }
 
+/// Takes back the user's reaction with [emoji]: a custom emoji's ID, which
+/// takes back that one alone (two of one name, from two spaces, are two
+/// reactions), or a Unicode emoji. A name also works, as apps from before
+/// reactions went by ID take one back: the user leaves every reaction on the
+/// message that someone added under that name, whatever name the user's own
+/// was added under.
 pub fn remove_room_reaction(
   client: client.RestClient,
   room_id: String,
   message_id: String,
-  emoji_name: String,
+  emoji: String,
 ) -> Result(Nil, DuvetError) {
   request_void(
     client,
@@ -985,7 +1257,7 @@ pub fn remove_room_reaction(
       <> "/messages/"
       <> message_id
       <> "/reactions/"
-      <> api_router.encode_component(emoji_name),
+      <> api_router.encode_component(emoji),
     "remove reaction",
     core.NoBody,
     client_default_meta(client),
@@ -1016,11 +1288,13 @@ pub fn add_conversation_reaction(
   )
 }
 
+/// A conversation's [remove_room_reaction]: [emoji] is a custom emoji's ID or
+/// a Unicode emoji.
 pub fn remove_conversation_reaction(
   client: client.RestClient,
   conv_id: String,
   message_id: String,
-  emoji_name: String,
+  emoji: String,
 ) -> Result(Nil, DuvetError) {
   request_void(
     client,
@@ -1030,7 +1304,7 @@ pub fn remove_conversation_reaction(
       <> "/messages/"
       <> message_id
       <> "/reactions/"
-      <> api_router.encode_component(emoji_name),
+      <> api_router.encode_component(emoji),
     "remove conversation reaction",
     core.NoBody,
     client_default_meta(client),
@@ -1202,6 +1476,21 @@ pub fn list_emojis(
   )
 }
 
+/// The emojis of every space the user is in, by space then name: what they can
+/// write with in any room, direct message or group. People only.
+pub fn list_my_emojis(
+  client: client.RestClient,
+) -> Result(List(space.SpaceEmoji), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/users/@me/emojis",
+    "list my emojis",
+    client_default_meta(client),
+    space.space_emoji_from_json,
+  )
+}
+
 pub fn create_emoji(
   client: client.RestClient,
   space_id: String,
@@ -1268,6 +1557,85 @@ pub fn list_stickers(
     client_default_meta(client),
     space.space_sticker_from_json,
   )
+}
+
+/// The stickers of every space the user is in, by space then name: a message
+/// anywhere may send any of them. People only.
+pub fn list_my_stickers(
+  client: client.RestClient,
+) -> Result(List(space.SpaceSticker), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/users/@me/stickers",
+    "list my stickers",
+    client_default_meta(client),
+    space.space_sticker_from_json,
+  )
+}
+
+/// The default stickers: the packs the API ships, which anyone may send
+/// anywhere, in a room or a conversation, whatever Space they're in (`GET
+/// /api/stickers/default`, which needs no session). A message sends one by its
+/// `DefaultSticker`'s `id` (`SendMessageOptions`'s `default_sticker_id`,
+/// `e2e.EncryptedMessage`'s). Kept by clients: the API lets it be cached for
+/// an hour.
+pub fn list_default_stickers(
+  client: client.RestClient,
+) -> Result(default_sticker.DefaultStickerManifest, DuvetError) {
+  request_model(
+    client,
+    "GET",
+    "/api/stickers/default",
+    "list default stickers",
+    core.NoBody,
+    client_default_meta(client),
+    default_sticker.manifest_from_json,
+  )
+}
+
+/// The URL of [sticker]'s picture for a dark background when [dark], else for
+/// a light one, in [format] (`/stickers/<pack>/<sticker>/<file>?v=…`, which
+/// needs no session and never changes: a client may keep it for good).
+pub fn default_sticker_url(
+  client: client.RestClient,
+  sticker: default_sticker.DefaultSticker,
+  dark dark: Bool,
+  format format: default_sticker.DefaultStickerFormat,
+) -> String {
+  api_router.root_url(
+    client.router(client),
+    default_sticker_path(sticker, dark, format),
+    [],
+  )
+}
+
+/// The bytes of [sticker]'s picture, as [default_sticker_url] names it: what a
+/// client draws from memory, an SVG (which a browser plays) or a WebP.
+pub fn fetch_default_sticker(
+  client: client.RestClient,
+  sticker: default_sticker.DefaultSticker,
+  dark dark: Bool,
+  format format: default_sticker.DefaultStickerFormat,
+) -> Result(BitArray, DuvetError) {
+  client.request(
+    client,
+    "GET",
+    default_sticker_path(sticker, dark, format),
+    "fetch default sticker",
+    core.NoBody,
+    core.with_root(client_default_meta(client)),
+  )
+  |> result.map(fn(response) { response.body })
+}
+
+fn default_sticker_path(
+  sticker: default_sticker.DefaultSticker,
+  dark: Bool,
+  format: default_sticker.DefaultStickerFormat,
+) -> String {
+  default_sticker.files_of(sticker.files, format)
+  |> default_sticker.theme_file(dark: dark)
 }
 
 pub fn create_sticker(
@@ -1819,37 +2187,6 @@ pub fn update_conversation(
   )
 }
 
-pub fn add_conversation_member(
-  client: client.RestClient,
-  conversation_id: String,
-  user_id: String,
-) -> Result(conversation.ConversationMember, DuvetError) {
-  request_model(
-    client,
-    "POST",
-    "/api/users/@me/conversations/" <> conversation_id <> "/members",
-    "add conversation member",
-    json_body([#("user_id", json.string(user_id))]),
-    client_default_meta(client),
-    conversation.conversation_member_from_json,
-  )
-}
-
-pub fn remove_conversation_member(
-  client: client.RestClient,
-  conversation_id: String,
-  user_id: String,
-) -> Result(Nil, DuvetError) {
-  request_void(
-    client,
-    "DELETE",
-    "/api/users/@me/conversations/" <> conversation_id <> "/members/" <> user_id,
-    "remove conversation member",
-    core.NoBody,
-    client_default_meta(client),
-  )
-}
-
 pub fn leave_conversation(
   client: client.RestClient,
   conversation_id: String,
@@ -2020,61 +2357,6 @@ pub fn get_direct_messages_after(
   )
 }
 
-/// Sends a message to the conversation. With files, it goes as a multipart
-/// form, which carries no embeds or sticker.
-pub fn send_direct_message(
-  client: client.RestClient,
-  conversation_id: String,
-  content: String,
-  options: SendMessageOptions(a),
-) -> Result(conversation.DirectMessage, DuvetError) {
-  request_message(
-    client,
-    "/api/users/@me/conversations/" <> conversation_id <> "/messages",
-    content,
-    options,
-    conversation.direct_message_from_json,
-  )
-}
-
-/// Sends a voice message to the conversation.
-pub fn send_dm_voice_note(
-  client: client.RestClient,
-  conversation_id: String,
-  audio: BitArray,
-  nonce nonce: Option(String),
-  format format: String,
-) -> Result(conversation.DirectMessage, DuvetError) {
-  request_voice_note(
-    client,
-    "/api/users/@me/conversations/" <> conversation_id <> "/messages",
-    audio,
-    nonce,
-    format,
-    conversation.direct_message_from_json,
-  )
-}
-
-pub fn update_direct_message(
-  client: client.RestClient,
-  conversation_id: String,
-  message_id: String,
-  content: String,
-) -> Result(conversation.DirectMessage, DuvetError) {
-  request_model(
-    client,
-    "PATCH",
-    "/api/users/@me/conversations/"
-      <> conversation_id
-      <> "/messages/"
-      <> message_id,
-    "update direct message",
-    json_body([#("content", json.string(content))]),
-    client_default_meta(client),
-    conversation.direct_message_from_json,
-  )
-}
-
 /// Tells the conversation the user is typing.
 pub fn send_conversation_typing(
   client: client.RestClient,
@@ -2141,6 +2423,13 @@ pub fn me(client: client.RestClient) -> Result(user.UserMeResult, DuvetError) {
 
 /// Updates the user. Only the arguments given are sent, and the API keeps what
 /// is left out. Clearing sends null for the alias, avatar or banner.
+///
+/// [status_text] and [status_emoji] are the custom status, and an empty one
+/// clears it. The API trims the text and takes one line of
+/// `multipart.max_status_text_length` characters at most; the emoji is one
+/// Unicode emoji, which it keeps fully qualified, or the ID of a custom emoji
+/// of a space the user is in. Anything else is a 400. An API from before
+/// custom statuses ignores both.
 pub fn update_user(
   client: client.RestClient,
   username username: Option(String),
@@ -2151,6 +2440,8 @@ pub fn update_user(
   banner banner: Option(String),
   clear_banner clear_banner: Bool,
   custom custom: Option(String),
+  status_text status_text: Option(String),
+  status_emoji status_emoji: Option(String),
 ) -> Result(user.UserMeResult, DuvetError) {
   let body =
     json_body(
@@ -2172,6 +2463,8 @@ pub fn update_user(
           None, False -> []
         },
         optional_json_entry("custom", custom, json.string),
+        optional_json_entry("status_text", status_text, json.string),
+        optional_json_entry("status_emoji", status_emoji, json.string),
       ]),
     )
   request_model(
@@ -2183,6 +2476,66 @@ pub fn update_user(
     client_default_meta(client),
     user.user_me_from_json,
   )
+}
+
+/// Deletes the user's account, at once and for good. [password] is the
+/// account's (a wrong one is a 400, 10 tries a day), and [statements] a leave
+/// statement for each group whose conversation has an MLS group, signed by the
+/// session's device, which must be on the account's device list (a 403
+/// otherwise). An account that owns Spaces or Teams gets an
+/// `error.AccountOwnsPlaces` refusal, one missing statements an
+/// `error.StatementsNeeded`, and one whose statement a group refused an
+/// `error.LeaveRefused`, a 400 or a 403: nothing is deleted then. A person's
+/// call only: a bot gets a 403.
+pub fn delete_account(
+  client: client.RestClient,
+  password: String,
+  statements statements: List(rest.AccountLeaveStatement),
+) -> Result(Nil, DuvetError) {
+  let action = "delete account"
+  request_void(
+    client,
+    "DELETE",
+    "/api/users/@me",
+    action,
+    json_body([
+      #("password", json.string(password)),
+      #(
+        "statements",
+        json.array(statements, fn(statement) {
+          json.object([
+            #("conversation_id", json.string(statement.conversation_id)),
+            #("statement", json.string(statement.statement)),
+          ])
+        }),
+      ),
+    ]),
+    client_default_meta(client),
+  )
+  |> result.map_error(leave_refused(action, _))
+}
+
+/// A group that holds no leaf of the session's device is a 403 naming it:
+/// `error.LeaveRefused`, as a 400 refusing the statement is.
+fn leave_refused(action: String, failure: DuvetError) -> DuvetError {
+  case failure {
+    error.AuthError(auth) ->
+      case core.refusal(action, 400, option.unwrap(auth.body, ""), None) {
+        error.ApiError(error.ApiFailure(
+          refusal: error.LeaveRefused(..) as refusal,
+          ..,
+        )) ->
+          error.ApiError(error.ApiFailure(
+            action: action,
+            status_code: auth.status_code,
+            body: auth.body,
+            retry_after: auth.retry_after,
+            refusal: refusal,
+          ))
+        _ -> failure
+      }
+    _ -> failure
+  }
 }
 
 /// Chooses the user's status: online or do not disturb. Offline isn't a
@@ -2206,6 +2559,102 @@ pub fn set_status(
     }
     _ -> Error(error.InvalidArgument("status must be online (1) or dnd (2)"))
   }
+}
+
+// ---------------------------------------------------------------------------
+// Notification levels (a bot gets 403 from all three)
+// ---------------------------------------------------------------------------
+
+/// The notification levels the user chose, one for each place they chose one
+/// for. A place without one notifies by its default (see
+/// `notification_level`).
+pub fn get_notification_settings(
+  client: client.RestClient,
+) -> Result(List(rest.NotificationSetting), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/users/@me/notification-settings",
+    "get notification settings",
+    client_default_meta(client),
+    rest.notification_setting_from_json,
+  )
+}
+
+/// Sets the user's notification [level] for a place: [target_id] is a
+/// space's, a room's or a conversation's ID, as [target] says. An ID of
+/// another kind, or of a place that's gone, is a 404; a space or a
+/// conversation they're not in, or a room they can't view, a 403. Every
+/// session of theirs gets NOTIFICATION_SETTINGS_UPDATE.
+pub fn set_notification_level(
+  client: client.RestClient,
+  target_id: String,
+  target: NotificationTarget,
+  level: NotificationLevel,
+) -> Result(rest.NotificationSetting, DuvetError) {
+  request_model(
+    client,
+    "PUT",
+    "/api/users/@me/notification-settings/" <> target_id,
+    "set notification level",
+    json_body([
+      #("target_type", json.int(notification_target.value(target))),
+      #("level", json.int(notification_level.value(level))),
+    ]),
+    client_default_meta(client),
+    rest.notification_setting_from_json,
+  )
+}
+
+/// Clears the user's notification level for [target_id], which notifies by
+/// its default again; one that isn't set is left as it is. Every session of
+/// theirs gets NOTIFICATION_SETTINGS_UPDATE without a level, when there was
+/// one.
+pub fn clear_notification_level(
+  client: client.RestClient,
+  target_id: String,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "DELETE",
+    "/api/users/@me/notification-settings/" <> target_id,
+    "clear notification level",
+    core.NoBody,
+    client_default_meta(client),
+  )
+}
+
+/// Makes [fid], the phone's Firebase Installation ID, the session's push
+/// registration: the user's messages that notify reach the phone as FCM data
+/// messages while they have no computer with Duvet open. A session has one: a
+/// new one replaces it, and a FID another account registered moves to this
+/// one. Signing out or a new password deletes it. A bot gets a 403.
+pub fn set_push_registration(
+  client: client.RestClient,
+  fid: String,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "PUT",
+    "/api/users/@me/push-registration",
+    "set push registration",
+    json_body([#("fid", json.string(fid))]),
+    client_default_meta(client),
+  )
+}
+
+/// Deletes the session's push registration, if it has one.
+pub fn delete_push_registration(
+  client: client.RestClient,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "DELETE",
+    "/api/users/@me/push-registration",
+    "delete push registration",
+    core.NoBody,
+    client_default_meta(client),
+  )
 }
 
 /// Which of the user's profile images to set.
@@ -2468,6 +2917,25 @@ pub fn delete_team(
     "delete team",
     core.NoBody,
     client_default_meta(client),
+  )
+}
+
+/// Hands the team on to [user_id], one of its members with a verified email,
+/// which only its owner may do. The new owner becomes an admin, and the old
+/// one stays one. Its members get TEAM_UPDATE.
+pub fn transfer_team_ownership(
+  client: client.RestClient,
+  team_id: String,
+  user_id: String,
+) -> Result(rest.Team, DuvetError) {
+  request_model(
+    client,
+    "PUT",
+    "/api/users/@me/teams/" <> team_id <> "/owner",
+    "transfer team ownership",
+    json_body([#("user_id", json.string(user_id))]),
+    client_default_meta(client),
+    rest.team_from_json,
   )
 }
 
@@ -2967,6 +3435,19 @@ fn files_from(files: List(Option(FilePart))) -> List(FilePart) {
   })
 }
 
+/// An `InvalidArgument` with [message] when [refused], and nothing sent;
+/// otherwise what [then] answers.
+fn refuse_when(
+  refused: Bool,
+  message: String,
+  then: fn() -> Result(a, DuvetError),
+) -> Result(a, DuvetError) {
+  case refused {
+    True -> Error(error.InvalidArgument(message))
+    False -> then()
+  }
+}
+
 fn ignore_errors(_result: Result(a, DuvetError)) -> Nil {
   Nil
 }
@@ -3047,9 +3528,14 @@ fn message_document(
     embeds ->
       list.append(fields, [#("embeds", json.array(embeds, embed.to_json))])
   }
-  case options.sticker_attachment_id {
+  let fields = case options.sticker_attachment_id {
     Some(sticker) if sticker != "" ->
       list.append(fields, [#("sticker_attachment_id", json.string(sticker))])
+    _ -> fields
+  }
+  case options.default_sticker_id {
+    Some(sticker) if sticker != "" ->
+      list.append(fields, [#("default_sticker_id", json.string(sticker))])
     _ -> fields
   }
 }
@@ -3081,6 +3567,14 @@ fn message_form(
         ),
       ]
       None -> []
+    },
+    case options.sticker_attachment_id {
+      Some(sticker) if sticker != "" -> [#("sticker_attachment_id", sticker)]
+      _ -> []
+    },
+    case options.default_sticker_id {
+      Some(sticker) if sticker != "" -> [#("default_sticker_id", sticker)]
+      _ -> []
     },
   ])
 }

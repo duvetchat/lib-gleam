@@ -1,7 +1,9 @@
 # Parity with duvet-client
 
 Where `libduvet` stands against the Dart package in `../duvet-client`, which is
-the source of truth for behaviour. `tool/parity.sh` extracts every public Dart
+the source of truth for behaviour. It stands at duvet_client 3.2.0 and its
+unreleased default stickers, and carries the same version number as the Dart
+package does for the same features (see [CHANGELOG.md](CHANGELOG.md)). `tool/parity.sh` extracts every public Dart
 type, endpoint and client method and checks that each one has a line here; run
 it with `--strict` to fail while anything is still unported, or with `--write`
 to add lines for new Dart symbols (ticked lines are kept).
@@ -10,7 +12,8 @@ A line is `- [ ] \`DartName\`` while the symbol is unported and
 `- [x] \`DartName\`` once its Gleam counterpart is in place. The bot-only API
 (`libduvet/http/bot`, `client.new_bot`, `FeedMessage.RawFrame`) has no Dart
 counterpart, so it isn't audited here; see `COMPATIBILITY.md`. Models live under
-`src/libduvet/model/`, endpoints under `src/libduvet/http/methods.gleam`, and
+`src/libduvet/model/`, endpoints under `src/libduvet/http/methods.gleam` (and
+end-to-end encryption's under `src/libduvet/http/e2e.gleam`), and
 the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 
 <!-- parity:begin -->
@@ -23,12 +26,15 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `RoomType`
 - [x] `MessageType`
 - [x] `MessageReferenceType`
+- [x] `NotificationLevel`
+- [x] `NotificationTarget`
 - [x] `EmbedMedia`
 - [x] `EmbedFooter`
 - [x] `EmbedAuthor`
 - [x] `EmbedField`
 - [x] `EmbedColor`
 - [x] `Embed`
+- [x] `AttachmentKind`
 - [x] `Attachment`
 - [x] `MessageReference`
 - [x] `AllowedMentions`
@@ -48,6 +54,12 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `GatewaySpace`
 - [x] `SpaceEmoji`
 - [x] `SpaceSticker`
+- [x] `DefaultStickerFormat`
+- [x] `DefaultStickerThemeFiles`
+- [x] `DefaultStickerFiles`
+- [x] `DefaultSticker`
+- [x] `DefaultStickerPack`
+- [x] `DefaultStickerManifest`
 - [x] `ConversationType`
 - [x] `ConversationUser`
 - [x] `ConversationMember`
@@ -86,10 +98,13 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `RenegotiateOfferEvent`
 - [x] `RenegotiateAnswerEvent`
 - [x] `VoiceSessionReplacedEvent`
+- [x] `VoiceMoveEvent`
 - [x] `VoiceVideoRefusedEvent`
 - [x] `RoleDeleteEvent`
 - [x] `MemberRoleEvent`
 - [x] `SpaceMemberEvent`
+- [x] `NotificationSettingsUpdateEvent`
+- [x] `SpaceBanRemoveEvent`
 - [x] `GuildMemberAddEvent`
 - [x] `GuildMemberRemoveEvent`
 - [x] `SpaceAssetDeleteEvent`
@@ -133,6 +148,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `WebRTCRenegotiateEvent`
 - [x] `WebRTCRenegotiateAnswerEvent`
 - [x] `VoiceSessionReplacedPayloadEvent`
+- [x] `VoiceMovedEvent`
 - [x] `RoleCreatedEvent`
 - [x] `RoleUpdatedEvent`
 - [x] `RoleDeletedEvent`
@@ -140,6 +156,10 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `MemberRoleRemovedEvent`
 - [x] `SpaceMemberAddedEvent`
 - [x] `SpaceMemberRemovedEvent`
+- [x] `SpaceMemberUpdatedEvent`
+- [x] `SpaceBanAddedEvent`
+- [x] `SpaceBanRemovedEvent`
+- [x] `NotificationSettingsUpdatedEvent`
 - [x] `GuildMemberAddedEvent`
 - [x] `GuildMemberRemovedEvent`
 - [x] `SpaceEmojiCreatedEvent`
@@ -179,6 +199,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `RoomReorderedEvent`
 - [x] `UserActivityUpdatedEvent`
 - [x] `TeamInviteCreatedEvent`
+- [x] `TeamUpdatedEvent`
 - [x] `VoiceVideoRefusedPayloadEvent`
 - [x] `StorageTransferUpdatedEvent`
 - [x] `UnknownEvent`
@@ -187,12 +208,15 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 
 - [x] `CreatedSpace`
 - [x] `SpaceMemberWithUser`
+- [x] `SpaceBan`
+- [x] `NotificationSetting`
 - [x] `MessageSearch`
 - [x] `MessageSearchResponse`
 - [x] `StorageStatus`
 - [x] `StorageBucket`
 - [x] `StorageTransfer`
 - [x] `BucketPayload`
+- [x] `AccountLeaveStatement`
 - [x] `Team`
 - [x] `TeamMember`
 - [x] `TeamInvite`
@@ -222,6 +246,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 
 - [x] `router`
 - [x] `authHeaders`
+- [x] `duvetClient`
 - [x] `renewSession`
 - [x] `requestTimeout`
 - [x] `signIn`
@@ -234,8 +259,14 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `sendChangeEmail`
 - [x] `createSpace`
 - [x] `deleteSpace`
+- [x] `transferSpaceOwnership`
 - [x] `getSpaceMembers`
 - [x] `leaveSpace`
+- [x] `kickMember`
+- [x] `banUser`
+- [x] `unbanUser`
+- [x] `getSpaceBans`
+- [x] `setMemberVoice`
 - [x] `updateSpace`
 - [x] `getSpaceAttachments`
 - [x] `getSpaceStorageUsed`
@@ -266,6 +297,8 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `updateMessage`
 - [x] `sendTypingIndicator`
 - [x] `sendRecordingIndicator`
+- [x] `emojiImageUrl`
+- [x] `resignAttachment`
 - [x] `deleteMessage`
 - [x] `ackRoom`
 - [x] `getMentionCounts`
@@ -279,10 +312,15 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `assignRoleToMember`
 - [x] `removeRoleFromMember`
 - [x] `listEmojis`
+- [x] `listMyEmojis`
 - [x] `createEmoji`
 - [x] `updateEmoji`
 - [x] `deleteEmoji`
 - [x] `listStickers`
+- [x] `listMyStickers`
+- [x] `listDefaultStickers`
+- [x] `defaultStickerUrl`
+- [x] `fetchDefaultSticker`
 - [x] `createSticker`
 - [x] `updateSticker`
 - [x] `deleteSticker`
@@ -313,8 +351,6 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `createDM`
 - [x] `createGroup`
 - [x] `updateConversation`
-- [x] `addConversationMember`
-- [x] `removeConversationMember`
 - [x] `leaveConversation`
 - [x] `getDirectMessages`
 - [x] `getDirectMessageById`
@@ -324,16 +360,19 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `unpinConversationMessage`
 - [x] `searchConversationMessages`
 - [x] `getDirectMessagesAfter`
-- [x] `sendDirectMessage`
-- [x] `sendDMVoiceNote`
-- [x] `updateDirectMessage`
 - [x] `sendConversationTyping`
 - [x] `sendConversationRecording`
 - [x] `deleteDirectMessage`
 - [x] `ackConversation`
 - [x] `me`
 - [x] `updateUser`
+- [x] `deleteAccount`
 - [x] `setStatus`
+- [x] `getNotificationSettings`
+- [x] `setNotificationLevel`
+- [x] `clearNotificationLevel`
+- [x] `setPushRegistration`
+- [x] `deletePushRegistration`
 - [x] `uploadProfileImage`
 - [x] `getMyStorageStatus`
 - [x] `getMyAttachments`
@@ -350,6 +389,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `listTeams`
 - [x] `updateTeam`
 - [x] `deleteTeam`
+- [x] `transferTeamOwnership`
 - [x] `listTeamMembers`
 - [x] `inviteToTeam`
 - [x] `removeTeamMember`
@@ -374,6 +414,90 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `addBotToSpace`
 - [x] `removeBotFromSpace`
 - [x] `request`
+
+## End-to-end encryption
+
+- [x] `E2eConfig`
+- [x] `E2eLimits`
+- [x] `UserDevice`
+- [x] `Device`
+- [x] `DeviceRegistration`
+- [x] `IdentityUpload`
+- [x] `IdentityTransfer`
+- [x] `IdentityPublished`
+- [x] `DeviceListUpload`
+- [x] `Identity`
+- [x] `IdentityBackup`
+- [x] `ReplacedIdentity`
+- [x] `KeyPackageUpload`
+- [x] `ClaimedKeyPackage`
+- [x] `ConversationGroup`
+- [x] `MlsGroupInfo`
+- [x] `Commit`
+- [x] `CommitTaken`
+- [x] `MlsEntry`
+- [x] `QueuePage`
+- [x] `MemberAdded`
+- [x] `EncryptedMessage`
+- [x] `MessageEdited`
+- [x] `MessageDeleted`
+- [x] `ShareNotice`
+- [x] `InboxMessage`
+- [x] `HistoryShareUpload`
+- [x] `HistoryShare`
+- [x] `BackupSegment`
+- [x] `DecryptFailureCount`
+- [x] `MlsCommitEvent`
+- [x] `MlsProposalEvent`
+- [x] `MlsWelcomeEvent`
+- [x] `DMMessageUpdateEvent`
+- [x] `DeviceMessageEvent`
+- [x] `KeyPackagesLowEvent`
+- [x] `DeviceRemoveEvent`
+- [x] `IdentityUpdateEvent`
+- [x] `MlsCommitPayloadEvent`
+- [x] `MlsProposalPayloadEvent`
+- [x] `MlsWelcomePayloadEvent`
+- [x] `DMMessageEditedEvent`
+- [x] `DeviceMessagePayloadEvent`
+- [x] `KeyPackagesLowPayloadEvent`
+- [x] `DeviceAddedEvent`
+- [x] `DeviceRemovedEvent`
+- [x] `IdentityUpdatedEvent`
+- [x] `HistoryShareCreatedEvent`
+
+## End-to-end encryption routes
+
+- [x] `bindDevice`
+- [x] `devices`
+- [x] `deleteDevice`
+- [x] `putIdentity`
+- [x] `identities`
+- [x] `putKeyPackages`
+- [x] `claimKeyPackages`
+- [x] `commit`
+- [x] `queue`
+- [x] `addMember`
+- [x] `removeMember`
+- [x] `leave`
+- [x] `sendMessage`
+- [x] `editMessage`
+- [x] `deleteMessage`
+- [x] `deletedMessages`
+- [x] `inbox`
+- [x] `clearInbox`
+- [x] `putShare`
+- [x] `putSharePart`
+- [x] `completeShare`
+- [x] `shares`
+- [x] `sharePart`
+- [x] `ackShare`
+- [x] `segments`
+- [x] `putSegment`
+- [x] `segment`
+- [x] `reportDecryptFailure`
+- [x] `decryptFailures`
+- [x] `signedFile`
 
 ## Gateway client
 
@@ -439,11 +563,16 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `onUserStatusUpdate`
 - [x] `onUserActivityUpdate`
 - [x] `onTeamInviteCreate`
+- [x] `onTeamUpdate`
 - [x] `onStorageTransferUpdate`
 - [x] `onMemberAdd`
 - [x] `onMemberRemove`
 - [x] `onSpaceMemberAdd`
 - [x] `onSpaceMemberRemove`
+- [x] `onSpaceMemberUpdate`
+- [x] `onSpaceBanAdd`
+- [x] `onSpaceBanRemove`
+- [x] `onNotificationSettingsUpdate`
 - [x] `onRoleCreate`
 - [x] `onRoleUpdate`
 - [x] `onRoleDelete`
@@ -464,6 +593,16 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `onDMTyping`
 - [x] `onDMRecording`
 - [x] `onDMMentionCreate`
+- [x] `onDMEdit`
+- [x] `onMlsCommit`
+- [x] `onMlsWelcome`
+- [x] `onMlsProposal`
+- [x] `onDeviceMessage`
+- [x] `onKeyPackagesLow`
+- [x] `onDeviceAdd`
+- [x] `onDeviceRemove`
+- [x] `onIdentityUpdate`
+- [x] `onHistoryShareCreate`
 - [x] `onConversationCreate`
 - [x] `onConversationUpdate`
 - [x] `onConversationDelete`
@@ -476,6 +615,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `onVoiceStateUpdate`
 - [x] `onVoiceJoin`
 - [x] `onVoiceSessionReplaced`
+- [x] `onVoiceMove`
 - [x] `onVoiceVideoRefused`
 - [x] `onCallIncoming`
 - [x] `onCallOutgoing`
@@ -503,6 +643,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `onRenegotiate`
 - [x] `onRenegotiateAnswer`
 - [x] `onVoiceSessionReplaced`
+- [x] `onVoiceMove`
 - [x] `onVoiceVideoRefused`
 - [x] `onCallIncoming`
 - [x] `onCallOutgoing`

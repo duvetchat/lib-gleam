@@ -219,7 +219,7 @@ fn slow_client(pause: fn(Int) -> Int) -> transport.Transport {
   fn(
     request: transport.Request,
     on_progress: fn(Int) -> Nil,
-    _on_activity: fn() -> Nil,
+    _on_activity: fn(Int, Int) -> Nil,
   ) {
     let pieces =
       list.index_map(request.body, fn(piece, index) {

@@ -56,6 +56,26 @@ pub fn url_from_path(
   }
 }
 
+/// The API's URL for a [path] taken as it is, outside `/api` (as Dart's
+/// `urlFromPath(root: true)`): its attachments, its default stickers' files.
+/// A path may carry its own query (a default sticker's `?v=`); [query]'s
+/// values go after it.
+pub fn root_url(
+  router: ApiRouter,
+  path: String,
+  query: List(#(String, String)),
+) -> String {
+  let base = case router.secure {
+    True -> "https://" <> router.api <> path
+    False -> "http://" <> router.api <> path
+  }
+  case query, string.contains(path, "?") {
+    [], _ -> base
+    pairs, True -> base <> "&" <> query_string(pairs)
+    pairs, False -> base <> "?" <> query_string(pairs)
+  }
+}
+
 /// Encodes query pairs the way Dart's `Uri.replace(queryParameters:)` does:
 /// space as `+`, and everything but the unreserved characters escaped as
 /// uppercase UTF-8 percent escapes.

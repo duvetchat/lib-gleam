@@ -419,9 +419,9 @@ pub fn a_reply_that_does_not_mention_its_author_test() {
       ),
     )
   let _ =
-    methods.send_direct_message(
+    methods.send_message(
       api,
-      "c1",
+      "r2",
       "hi",
       methods.SendMessageOptions(
         ..options,
@@ -442,9 +442,9 @@ pub fn a_reply_that_does_not_mention_its_author_test() {
       ),
     )
   let _ =
-    methods.send_direct_message(
+    methods.send_message(
       api,
-      "c1",
+      "r2",
       "look",
       methods.SendMessageOptions(
         ..options,
@@ -467,10 +467,7 @@ pub fn a_reply_that_does_not_mention_its_author_test() {
       ]),
     ),
   )
-  should.equal(
-    mock_transport.path(dm),
-    "/api/users/@me/conversations/c1/messages",
-  )
+  should.equal(mock_transport.path(dm), "/api/rooms/r2/messages")
   let assert Ok(dm_body) = mock_transport.body_json(dm)
   should.equal(
     decoding.field(dm_body, "allowed_mentions"),
@@ -482,10 +479,7 @@ pub fn a_reply_that_does_not_mention_its_author_test() {
       "name=\"allowed_mentions\"\r\n\r\n{\"replied_user\":false}",
     ))
   })
-  should.equal(
-    mock_transport.path(dm_file),
-    "/api/users/@me/conversations/c1/messages",
-  )
+  should.equal(mock_transport.path(dm_file), "/api/rooms/r2/messages")
 }
 
 pub fn send_voice_note_sends_a_webm_file_of_type_1_test() {
@@ -561,23 +555,20 @@ pub fn voice_notes_name_their_format_test() {
       nonce: None,
       format: "ogg",
     )
-  let assert Ok(dm) =
-    methods.send_dm_voice_note(
+  let assert Ok(other) =
+    methods.send_voice_note(
       api,
-      "c1",
+      "r2",
       small_bytes(),
       nonce: None,
       format: "m4a",
     )
-  should.equal(dm.type_, message_type.voice)
+  should.equal(other.type_, message_type.voice)
   let assert [room, direct] = mock_transport.sent(mock)
   let room_body = mock_transport.body_text(room)
   should.be_true(string.contains(room_body, "filename=\"voice-note.ogg\""))
   should.be_true(string.contains(room_body, "content-type: audio/ogg"))
-  should.equal(
-    mock_transport.path(direct),
-    "/api/users/@me/conversations/c1/messages",
-  )
+  should.equal(mock_transport.path(direct), "/api/rooms/r2/messages")
   let direct_body = mock_transport.body_text(direct)
   should.be_true(string.contains(direct_body, "name=\"type\"\r\n\r\n1"))
   should.be_true(string.contains(direct_body, "filename=\"voice-note.m4a\""))
@@ -604,27 +595,13 @@ pub fn a_voice_note_in_another_format_is_refused_before_sending_test() {
 
 pub fn an_upload_reports_its_progress_in_pieces_test() {
   let #(api, mock) =
-    api_with(fn(_) {
-      Ok(
-        mock_transport.json_response(
-          json.object([
-            #("id", json.string("d1")),
-            #("conversation_id", json.string("c1")),
-            #("author_id", json.string("u1")),
-            #("content", json.string("look")),
-            #("type", json.int(0)),
-            #("created_at", json.string(time)),
-            #("updated_at", json.string(time)),
-          ]),
-        ),
-      )
-    })
+    api_with(fn(_) { Ok(mock_transport.json_response(message_json())) })
   let progress = cell.new([])
   let options = methods.send_message_options()
   let _ =
-    methods.send_direct_message(
+    methods.send_message(
       api,
-      "c1",
+      "r1",
       "look",
       methods.SendMessageOptions(
         ..options,
@@ -1309,6 +1286,7 @@ pub fn update_space_sends_json_or_a_form_for_images_test() {
       icon: None,
       remove_banner: False,
       remove_icon: False,
+      default_notifications: None,
       on_progress: None,
     )
   let progress = cell.new([])
@@ -1323,6 +1301,7 @@ pub fn update_space_sends_json_or_a_form_for_images_test() {
       icon: None,
       remove_banner: False,
       remove_icon: True,
+      default_notifications: None,
       on_progress: Some(fn(sent, total) {
         cell.update(progress, fn(_) { [#(sent, total)] })
       }),
@@ -1473,18 +1452,7 @@ pub fn conversation_messages_test() {
     })
   let _ = methods.get_direct_messages(api, "c1", before: Some("d0"), count: 100)
   let _ = methods.get_direct_messages_after(api, "c1", "d0")
-  let _ =
-    methods.send_direct_message(
-      api,
-      "c1",
-      "yo",
-      methods.SendMessageOptions(
-        ..methods.send_message_options(),
-        nonce: Some("n"),
-      ),
-    )
-  let _ = methods.update_direct_message(api, "c1", "d1", "edit")
-  let assert [page, after, sent, updated] = mock_transport.sent(mock)
+  let assert [page, after] = mock_transport.sent(mock)
   should.equal(
     mock_transport.path(page),
     "/api/users/@me/conversations/c1/messages",
@@ -1501,14 +1469,6 @@ pub fn conversation_messages_test() {
     #("count", "100"),
     #("after", "d0"),
   ])
-  should.equal(
-    mock_transport.body_json(sent),
-    Ok(object([#("content", ds("yo")), #("nonce", ds("n"))])),
-  )
-  should.equal(
-    mock_transport.body_json(updated),
-    Ok(object([#("content", ds("edit"))])),
-  )
 }
 
 pub fn a_messages_thread_test() {
@@ -1547,7 +1507,6 @@ pub fn a_messages_thread_test() {
 
 pub fn conversation_members_pins_and_typing_test() {
   let #(api, mock) = api_with(fn(_) { Ok(mock_transport.response(200, "")) })
-  let _ = methods.remove_conversation_member(api, "c1", "u2")
   let _ = methods.leave_conversation(api, "c1")
   let _ = methods.pin_conversation_message(api, "c1", "d1")
   let _ = methods.send_conversation_typing(api, "c1")
@@ -1557,7 +1516,6 @@ pub fn conversation_members_pins_and_typing_test() {
       mock_transport.method(request) <> " " <> mock_transport.path(request)
     }),
     [
-      "DELETE /api/users/@me/conversations/c1/members/u2",
       "DELETE /api/users/@me/conversations/c1/members/@me",
       "PUT /api/users/@me/conversations/c1/pins/d1",
       "POST /api/users/@me/conversations/c1/typing",
@@ -1589,13 +1547,19 @@ pub fn component_and_command_uses_test() {
       api,
       "r1",
       "app1",
-      rest.CommandUse(id: "cmd1", name: "roll", options: [
-        rest.UsedOption(
-          name: "sides",
-          type_: command_option_type.integer,
-          value: json_value.JsonInt(6),
-        ),
-      ]),
+      rest.CommandUse(
+        id: "cmd1",
+        name: "roll",
+        subcommand_group: None,
+        subcommand: None,
+        options: [
+          rest.UsedOption(
+            name: "sides",
+            type_: command_option_type.integer,
+            value: json_value.JsonInt(6),
+          ),
+        ],
+      ),
     )
   let assert [component, command] = mock_transport.sent(mock)
   should.equal(mock_transport.path(component), "/api/interactions")
@@ -1695,7 +1659,13 @@ pub fn a_use_answers_the_modal_the_bot_opened_test() {
       api,
       "r1",
       "app1",
-      rest.CommandUse(id: "cmd1", name: "roll", options: []),
+      rest.CommandUse(
+        id: "cmd1",
+        name: "roll",
+        subcommand_group: None,
+        subcommand: None,
+        options: [],
+      ),
     )
   should.equal(#(deferred.type_, rest.interaction_reply_is_modal(deferred)), #(
     5,
@@ -1845,7 +1815,13 @@ pub fn a_failed_command_use_forgets_the_space_commands_test() {
       api,
       "r1",
       "app1",
-      rest.CommandUse(id: "c", name: "x", options: []),
+      rest.CommandUse(
+        id: "c",
+        name: "x",
+        subcommand_group: None,
+        subcommand: None,
+        options: [],
+      ),
     )
   let _ = methods.get_space_commands(api, "s1")
   should.equal(
@@ -1862,7 +1838,13 @@ pub fn a_failed_command_use_forgets_the_space_commands_test() {
       api,
       "r1",
       "app1",
-      rest.CommandUse(id: "c", name: "x", options: []),
+      rest.CommandUse(
+        id: "c",
+        name: "x",
+        subcommand_group: None,
+        subcommand: None,
+        options: [],
+      ),
     )
   {
     Error(error.ApiError(_)) -> Nil
@@ -1944,6 +1926,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       banner: None,
       clear_banner: False,
       custom: None,
+      status_text: None,
+      status_emoji: None,
     )
   let _ =
     methods.update_user(
@@ -1956,6 +1940,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       banner: None,
       clear_banner: False,
       custom: None,
+      status_text: None,
+      status_emoji: None,
     )
   let _ =
     methods.update_user(
@@ -1968,6 +1954,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       banner: None,
       clear_banner: False,
       custom: Some("Hi 👋"),
+      status_text: None,
+      status_emoji: None,
     )
   let _ =
     methods.update_user(
@@ -1980,6 +1968,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       banner: None,
       clear_banner: False,
       custom: Some(""),
+      status_text: None,
+      status_emoji: None,
     )
   let _ =
     methods.update_user(
@@ -1992,6 +1982,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       banner: None,
       clear_banner: False,
       custom: None,
+      status_text: None,
+      status_emoji: None,
     )
   let _ =
     methods.update_user(
@@ -2004,6 +1996,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       banner: None,
       clear_banner: True,
       custom: None,
+      status_text: None,
+      status_emoji: None,
     )
   let _ =
     methods.update_user(
@@ -2016,6 +2010,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       banner: Some("b.png"),
       clear_banner: False,
       custom: None,
+      status_text: None,
+      status_emoji: None,
     )
   let bodies =
     mock_transport.sent(mock)
@@ -2134,6 +2130,7 @@ fn option(type_: Int, name: String, description: String) -> rest.CommandOption {
     min_length: None,
     max_length: None,
     room_types: None,
+    options: None,
   )
 }
 

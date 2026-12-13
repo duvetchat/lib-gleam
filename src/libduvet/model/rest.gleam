@@ -4,9 +4,12 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import libduvet/json_value.{type JsonValue}
+import libduvet/model/command_option_type
 import libduvet/model/decoding
 import libduvet/model/encoding
 import libduvet/model/interaction_callback_type
+import libduvet/model/notification_level.{type NotificationLevel}
+import libduvet/model/notification_target.{type NotificationTarget}
 import libduvet/model/room_type.{type RoomType}
 import libduvet/model/space
 import libduvet/model/user
@@ -56,6 +59,9 @@ pub type SpaceMemberWithUser {
     /// The position of the member's highest role: the members list's cursor,
     /// with the member's ID.
     max_pos: Option(Int),
+    /// A moderator's mute and deafen, as `GatewayMember`'s.
+    voice_muted: Bool,
+    voice_deafened: Bool,
   )
 }
 
@@ -74,7 +80,80 @@ pub fn space_member_with_user_from_json(
     user: decoding.object(object, "user")
       |> user.from_json,
     max_pos: decoding.optional_int(object, "max_pos"),
+    voice_muted: member.voice_muted,
+    voice_deafened: member.voice_deafened,
   )
+}
+
+// ---------------------------------------------------------------------------
+// Bans
+// ---------------------------------------------------------------------------
+
+/// One of a space's bans: the banned user, why, who banned them and when. The
+/// space's list of bans (`methods.get_space_bans`) gives them, a ban
+/// (`methods.ban_user`) answers one, and SPACE_BAN_ADD carries one.
+pub type SpaceBan {
+  SpaceBan(
+    space_id: String,
+    user_id: String,
+    /// The banned user's public profile, the user object the API gives any
+    /// user. It carries no status, so its `status_id` reads offline.
+    user: user.GatewayUser,
+    /// Why, as the API keeps it: trimmed, and none without one.
+    reason: Option(String),
+    /// Who banned them: a person or a bot.
+    banned_by: String,
+    created_at: Timestamp,
+  )
+}
+
+pub fn space_ban_from_json(object: decoding.Object) -> SpaceBan {
+  SpaceBan(
+    space_id: decoding.string(object, "space_id"),
+    user_id: decoding.string(object, "user_id"),
+    user: decoding.object(object, "user")
+      |> user.from_json,
+    reason: decoding.optional_string(object, "reason"),
+    banned_by: decoding.string(object, "banned_by"),
+    created_at: decoding.time(object, "created_at"),
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Notification levels
+// ---------------------------------------------------------------------------
+
+/// A notification level the user chose for a place: their list of them
+/// (`methods.get_notification_settings`) gives them, and setting one
+/// (`methods.set_notification_level`) answers it.
+pub type NotificationSetting {
+  NotificationSetting(
+    /// The place: a space's, a room's or a conversation's ID, as
+    /// [target_type] says.
+    target_id: String,
+    target_type: NotificationTarget,
+    level: NotificationLevel,
+  )
+}
+
+pub fn notification_setting_from_json(
+  object: decoding.Object,
+) -> NotificationSetting {
+  NotificationSetting(
+    target_id: decoding.string(object, "target_id"),
+    target_type: notification_target.from_int(decoding.int(
+      object,
+      "target_type",
+    )),
+    level: notification_level.from_int(decoding.int(object, "level")),
+  )
+}
+
+/// A group's leave statement in an account's deletion
+/// (`methods.delete_account`): its conversation, and the statement, signed by
+/// the session's device, in standard base64, as `e2e.leave` takes one.
+pub type AccountLeaveStatement {
+  AccountLeaveStatement(conversation_id: String, statement: String)
 }
 
 /// A message search. The values of each list are alternatives; different
@@ -534,7 +613,8 @@ pub fn command_choice_to_json(choice: CommandChoice) -> json.Json {
   ])
 }
 
-/// What a command takes; the required ones come first.
+/// What a command takes: an option that takes a value (the required ones come
+/// first), or a subcommand or a group of them.
 pub type CommandOption {
   CommandOption(
     /// A [command_option_type] value.
@@ -549,6 +629,9 @@ pub type CommandOption {
     min_length: Option(Int),
     max_length: Option(Int),
     room_types: Option(List(RoomType)),
+    /// A subcommand's options, or a group's subcommands. None for an option
+    /// that takes a value, and for a subcommand without options.
+    options: Option(List(CommandOption)),
   )
 }
 
@@ -570,6 +653,11 @@ pub fn command_option_from_json(object: decoding.Object) -> CommandOption {
     room_types: decoding.optional_list(object, "room_types", fn(value) {
       room_type.from_int(decoding.int_value(value, "room_types"))
     }),
+    options: decoding.optional_objects(
+      object,
+      "options",
+      command_option_from_json,
+    ),
   )
 }
 
@@ -589,6 +677,11 @@ pub fn command_option_to_json(option: CommandOption) -> json.Json {
         "choices",
         option.choices,
         command_choice_to_json,
+      ),
+      encoding.optional_list_json(
+        "options",
+        option.options,
+        command_option_to_json,
       ),
       encoding.optional_json("min_value", option.min_value, json.float),
       encoding.optional_json("max_value", option.max_value, json.float),
@@ -761,16 +854,80 @@ pub fn used_option_to_json(option: UsedOption) -> json.Json {
   ])
 }
 
-/// What a person sends about the command they used.
+/// What a person sends about the command they used. A command with
+/// subcommands is used through one of them: [subcommand] names it,
+/// [subcommand_group] its group when it's in one, and [options] are the
+/// subcommand's.
 pub type CommandUse {
-  CommandUse(id: String, name: String, options: List(UsedOption))
+  CommandUse(
+    id: String,
+    name: String,
+    /// The group of the [subcommand] used, when it's in one. A group goes
+    /// with its subcommand: one without it is sent all the same, and the API
+    /// refuses it with a 400 that says so (Dart's constructor asserts it in
+    /// debug builds; see `command_use_is_whole`).
+    subcommand_group: Option(String),
+    /// The subcommand used, for a command with subcommands.
+    subcommand: Option(String),
+    options: List(UsedOption),
+  )
 }
 
+/// A use of a command that names none of its subcommands, as before
+/// subcommands.
+pub fn command_use(
+  id: String,
+  name: String,
+  options: List(UsedOption),
+) -> CommandUse {
+  CommandUse(
+    id: id,
+    name: name,
+    subcommand_group: None,
+    subcommand: None,
+    options: options,
+  )
+}
+
+/// Whether a use names a group only with one of its subcommands, as Dart's
+/// assert checks.
+pub fn command_use_is_whole(command: CommandUse) -> Bool {
+  case command.subcommand_group, command.subcommand {
+    Some(_), None -> False
+    _, _ -> True
+  }
+}
+
+/// The use as the API takes it: the subcommand's options under it, and the
+/// subcommand under its group.
 pub fn command_use_to_json(command: CommandUse) -> json.Json {
+  let used = json.array(command.options, used_option_to_json)
+  let used = case command.subcommand {
+    Some(subcommand) ->
+      json.preprocessed_array([
+        json.object([
+          #("name", json.string(subcommand)),
+          #("type", json.int(command_option_type.subcommand)),
+          #("options", used),
+        ]),
+      ])
+    None -> used
+  }
+  let used = case command.subcommand_group {
+    Some(group) ->
+      json.preprocessed_array([
+        json.object([
+          #("name", json.string(group)),
+          #("type", json.int(command_option_type.subcommand_group)),
+          #("options", used),
+        ]),
+      ])
+    None -> used
+  }
   json.object([
     #("id", json.string(command.id)),
     #("name", json.string(command.name)),
     #("type", json.int(1)),
-    #("options", json.array(command.options, used_option_to_json)),
+    #("options", used),
   ])
 }

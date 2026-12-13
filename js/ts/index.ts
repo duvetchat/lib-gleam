@@ -4,7 +4,7 @@ import * as rest from "../build/dev/javascript/libduvet_js/libduvet_js/rest.mjs"
 import * as apiRouter from "../build/dev/javascript/libduvet/libduvet/api_router.mjs";
 import { unwrap } from "./convert.js";
 import { GatewayClient, GatewayManager, type GatewayOptions } from "./gateway.js";
-import { BotMethods, RestMethods, type SignIn, decodeSignIn } from "./generated.js";
+import { BotMethods, E2eMethods, RestMethods, type SignIn, decodeSignIn } from "./generated.js";
 
 export { DuvetError } from "./convert.js";
 export * from "./gateway.js";
@@ -25,6 +25,12 @@ export interface ClientOptions {
   secure?: boolean;
   /** A request fails once this long passes without progress. 20 seconds by default. */
   timeoutMs?: number;
+  /**
+   * What the app is (`android/1.1.0`), sent as `X-Duvet-Client` with every request. The API
+   * takes end-to-end encryption's routes, and a conversation's, only from a client whose
+   * version has it. None by default.
+   */
+  duvetClient?: string;
 }
 
 function routerFrom(options: ClientOptions): unknown {
@@ -83,14 +89,31 @@ class AckThrottle {
 export class DuvetClient extends RestMethods {
   /** The endpoints a bot calls with its own token: interactions, commands, room messages. */
   readonly bot: BotMethods;
+  /**
+   * The end-to-end encryption routes (`E2eApi`): devices, identities, key packages, a
+   * conversation's group, encrypted messages, the inbox between devices, shared history,
+   * the backup, and signed downloads. A 2xx answer that doesn't read throws a
+   * `DuvetError` whose `detail.tag` is `MalformedAnswer`: the API took the request.
+   */
+  readonly e2e: E2eMethods;
   private readonly roomAcks: AckThrottle;
   private readonly conversationAcks: AckThrottle;
 
   constructor(options: ClientOptions = {}, handle?: unknown) {
     const made =
-      handle ?? r.new$(routerFrom(options), options.token ?? "", options.sessionToken ?? "", options.timeoutMs ?? 20_000);
+      handle ??
+      (options.duvetClient === undefined
+        ? r.new$(routerFrom(options), options.token ?? "", options.sessionToken ?? "", options.timeoutMs ?? 20_000)
+        : r.new_with_duvet_client(
+            routerFrom(options),
+            options.token ?? "",
+            options.sessionToken ?? "",
+            options.timeoutMs ?? 20_000,
+            options.duvetClient,
+          ));
     super(made);
     this.bot = new BotMethods(made);
+    this.e2e = new E2eMethods(made);
     const acks = (path: (key: string) => string, action: string) =>
       new AckThrottle((key, messageId) => void r.send_ack(made, path(key), action, messageId));
     this.roomAcks = acks((key) => `/api/rooms/${key}/ack`, "ack room");
