@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # All of main, to tell whether the tag is on it.
+          fetch-depth: 0
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "29"
@@ -20,8 +23,12 @@ jobs:
           rebar3-version: "3"
       - uses: oven-sh/setup-bun@v2
       - run: gleam test
-      - name: Check the tag names the package's version
-        run: test "v$(jq -r .version js/package.json)" = "$GITHUB_REF_NAME"
+      - name: Check the tag is both packages' version, on main
+        run: |
+          set -x
+          test "v$(jq -r .version js/package.json)" = "$GITHUB_REF_NAME"
+          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" gleam.toml
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - working-directory: js
         run: |
           bun install --frozen-lockfile
@@ -33,3 +40,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" js/libduvet-*.tgz --generate-notes
+
+  # The Gleam package, on Hex, with no key stored: libduvet's workload identity on hex.pm names this
+  # repository, this file and the environment below. A job of its own, so that a failure here is run
+  # again alone, as the GitHub release is out by then.
+  hex:
+    needs: release
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Pinned by commit: whatever runs in this job can publish.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: "29"
+          gleam-version: "1.19.2"
+          rebar3-version: "3"
+      # shortcut: Gleam can't trade GitHub's token for Hex's by itself. Once it can
+      # (gleam-lang/gleam#6505), this step is `gleam publish --yes` alone. Until then, it sends
+      # HEXPM_API_KEY as it is in Authorization, where Hex takes a Bearer token too.
+      - name: Publish the Gleam package
+        shell: bash
+        run: |
+          github_token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=hexpm" | jq -er .value)
+          hex_token=$(curl -sS https://hex.pm/api/oauth/token \
+            --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer" \
+            --data-urlencode "assertion=$github_token" \
+            --data-urlencode "scope=package:hexpm/libduvet" | jq -er '.access_token // error(tostring)')
+          echo "::add-mask::$hex_token"
+          HEXPM_API_KEY="Bearer $hex_token" gleam publish --yes
