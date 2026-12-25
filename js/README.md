@@ -165,4 +165,6 @@ bun run build        # tool/gen.ts, then gleam build, then tsc into dist/
 bun run check
 bun test spec
 sh tool/smoke.sh     # packs it, and uses it as a consumer under Bun, Node and tsc
+bunx playwright install --with-deps chromium webkit
+bun run browser      # bundles the package with Vite, and uses it in both engines
 ```
