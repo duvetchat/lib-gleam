@@ -73,6 +73,10 @@ yet.
   - `methods.forward_message` forwards a room's message to another room, and
     answers the copy it posts. The API takes nothing else with a forward but its
     nonce, so it isn't one of `SendMessageOptions`.
+- **The user's calls**: `methods.get_call_history` pages through the call
+  notices of every conversation the user is in, each since they joined it,
+  newest first (`GET /api/users/@me/calls`), as `DirectMessage`s with their
+  `call`.
 
 ### Fixed
 

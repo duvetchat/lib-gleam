@@ -2058,6 +2058,46 @@ pub fn update_user_sends_only_what_is_given_test() {
   ])
 }
 
+pub fn get_call_history_pages_by_message_id_test() {
+  let notice =
+    json.object([
+      #("id", json.string("d1")),
+      #("conversation_id", json.string("c1")),
+      #("author_id", json.string("u1")),
+      #("content", json.null()),
+      #("type", json.int(3)),
+      #("created_at", json.string(time)),
+      #("updated_at", json.string(time)),
+      #(
+        "call",
+        json.object([
+          #("participants", json.array(["u1", "u2"], json.string)),
+          #("started_at", json.string(time)),
+          #("ended_at", json.string(time)),
+        ]),
+      ),
+    ])
+  let #(api, mock) =
+    api_with(fn(_) {
+      Ok(mock_transport.json_response(json.preprocessed_array([notice])))
+    })
+  let assert Ok([called]) =
+    methods.get_call_history(api, before: None, limit: 50)
+  let assert Ok(_) =
+    methods.get_call_history(api, before: Some(called.id), limit: 100)
+  let assert [newest, older] = mock_transport.sent(mock)
+  should.equal(mock_transport.method(newest), "GET")
+  should.equal(mock_transport.path(newest), "/api/users/@me/calls")
+  should.equal(mock_transport.query(newest), [#("limit", "50")])
+  should.equal(mock_transport.query(older), [
+    #("limit", "100"),
+    #("before", "d1"),
+  ])
+  should.equal(called.type_, message_type.call)
+  let assert Some(call) = called.call
+  should.equal(call.participants, ["u1", "u2"])
+}
+
 pub fn set_status_chooses_online_or_do_not_disturb_test() {
   let #(api, mock) =
     api_with(fn(_) {

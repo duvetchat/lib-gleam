@@ -2390,6 +2390,34 @@ pub fn get_direct_messages(
   )
 }
 
+/// A page of the user's calls: the call notices (`message_type.call`) of every
+/// conversation they're in, each since they joined it, newest first. [limit] of
+/// them, 1 to 100 (a 400 past those), from before the message ID [before] (the
+/// newest without it). The next page starts before the last one's `id`, and a
+/// page shorter than [limit] is the last. A call that ends since reaches the
+/// conversation as its DM_MESSAGE_CREATE.
+pub fn get_call_history(
+  client: client.RestClient,
+  before before: Option(String),
+  limit limit: Int,
+) -> Result(List(conversation.DirectMessage), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/users/@me/calls",
+    "get call history",
+    client_default_meta(client)
+      |> core.with_query([
+        #("limit", int.to_string(limit)),
+        ..case before {
+          Some(before) -> [#("before", before)]
+          None -> []
+        }
+      ]),
+    conversation.direct_message_from_json,
+  )
+}
+
 pub fn get_direct_message_by_id(
   client: client.RestClient,
   conversation_id: String,
