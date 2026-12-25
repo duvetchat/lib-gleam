@@ -1,8 +1,9 @@
 # Parity with duvet-client
 
 Where `libduvet` stands against the Dart package in `../duvet-client`, which is
-the source of truth for behaviour. It stands at duvet_client 4.0.0, and
-carries the same version number as the Dart package does for the same features (see [CHANGELOG.md](CHANGELOG.md)). `tool/parity.sh` extracts every public Dart
+the source of truth for behaviour. It stands at duvet_client 4.0.0, with what
+the Dart package hasn't released since, and carries the same version number as
+the Dart package does for the same features (see [CHANGELOG.md](CHANGELOG.md)). `tool/parity.sh` extracts every public Dart
 type, endpoint and client method and checks that each one has a line here; run
 it with `--strict` to fail while anything is still unported, or with `--write`
 to add lines for new Dart symbols (ticked lines are kept).
@@ -41,6 +42,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `MessageReaction`
 - [x] `InteractionMetadata`
 - [x] `InteractionUser`
+- [x] `ForwardOrigin`
 - [x] `GatewayMessage`
 - [x] `Message`
 - [x] `GatewayUser`
@@ -300,6 +302,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `unpinRoomMessage`
 - [x] `getMessageThread`
 - [x] `sendMessage`
+- [x] `forwardMessage`
 - [x] `sendVoiceNote`
 - [x] `updateMessage`
 - [x] `sendTypingIndicator`
@@ -360,6 +363,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `updateConversation`
 - [x] `leaveConversation`
 - [x] `getDirectMessages`
+- [x] `getCallHistory`
 - [x] `getDirectMessageById`
 - [x] `getConversationMessageThread`
 - [x] `getConversationPins`
