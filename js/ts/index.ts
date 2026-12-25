@@ -4,7 +4,14 @@ import * as rest from "../build/dev/javascript/libduvet_js/libduvet_js/rest.mjs"
 import * as apiRouter from "../build/dev/javascript/libduvet/libduvet/api_router.mjs";
 import { unwrap } from "./convert.js";
 import { GatewayClient, GatewayManager, type GatewayOptions } from "./gateway.js";
-import { BotMethods, E2eMethods, RestMethods, type SignIn, decodeSignIn } from "./generated.js";
+import {
+  BotMethods,
+  E2eMethods,
+  type FilePartInput,
+  RestMethods,
+  type SignIn,
+  decodeSignIn,
+} from "./generated.js";
 
 export { DuvetError } from "./convert.js";
 export * from "./gateway.js";
@@ -32,6 +39,17 @@ export interface ClientOptions {
    * version has it. None by default.
    */
   duvetClient?: string;
+}
+
+/**
+ * A browser's file as a part of a form: a `File` the user picked, or any `Blob` (a
+ * recording's, a canvas's), which has no name of its own and needs `filename`. The name
+ * says the file's type to the API, as everywhere here.
+ */
+export async function filePart(file: Blob, options: { filename?: string; field?: string } = {}): Promise<FilePartInput> {
+  const filename = options.filename ?? (file as Partial<File>).name;
+  if (!filename) throw new TypeError("a Blob needs a filename");
+  return { field: options.field ?? "files", bytes: new Uint8Array(await file.arrayBuffer()), filename };
 }
 
 function routerFrom(options: ClientOptions): unknown {

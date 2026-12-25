@@ -1,7 +1,8 @@
 # libduvet for JavaScript
 
-A client for the [Duvet](https://duvet.chat) chat platform, for Bun (and Node 24):
-the REST API and the WebSocket gateway, with TypeScript types. It needs no Erlang.
+A client for the [Duvet](https://duvet.chat) chat platform, for Bun, Node 24 and browsers
+(a desktop app's webview too): the REST API and the WebSocket gateway, with TypeScript
+types. It needs no Erlang.
 The models and requests are `libduvet`'s Gleam, compiled to JavaScript; the types
 are generated from the same source.
 
@@ -42,7 +43,26 @@ A session's tokens are `client.token` and `client.sessionToken`; pass them to
 resends the request once. For a local server, say
 `new DuvetClient({ api: "localhost:8080", ws: "localhost:8081", secure: false })`.
 
-The methods are the Gleam package's in camelCase, 160 of them, documented in the types.
+The methods are the Gleam package's in camelCase, 172 of them, documented in the types.
+
+## In a browser
+
+Bundle it as any package (Vite needs no settings for it). The API answers only the pages
+whose origin it knows, its `CORS_ORIGINS`. `filePart` takes a `File` the user picked, or any
+`Blob` with a `filename`, and `onProgress` follows the upload:
+
+```ts
+import { filePart } from "libduvet";
+
+await client.sendMessage(roomId, "", {
+  files: await Promise.all([...input.files!].map((file) => filePart(file))),
+  onProgress: (sent, total) => (bar.value = sent / total),
+});
+```
+
+A window that's hidden, or a laptop back from sleep, may run its timers late. The gateway
+client goes on through that, and `gateway.retryNow()` ends its wait before the next attempt
+when the page shows again.
 
 ## End-to-end encryption
 
@@ -126,8 +146,9 @@ await gateway.connect();
 
 - Voice and call events come as the gateway client's `event`s, not through the controller,
   which passes on only the voice updates that changed `voiceStates`.
-- Requests can't be aborted, only time out. `onProgress` reports only that the whole body
-  went, because `fetch` doesn't report uploads.
+- Requests can't be aborted, only time out. Under Bun and Node `onProgress` reports only that
+  the whole body went, because `fetch` doesn't report uploads; an upload there gets, besides
+  the timeout, the time it takes at 128 KB a second. A browser reports it as it goes.
 - The gateway's upgrade carries the token in its URL alone, as a browser's socket takes no
   headers. The gateway reads it there first.
 - A refused gateway upgrade has no HTTP status (`httpStatus` is null): `WebSocket` hides it.
