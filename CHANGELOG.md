@@ -84,6 +84,12 @@ yet.
   sent a multipart form that left its `embeds` out, so the message was posted
   without them, and nothing failed. Each embed goes in an `embeds` field of the
   form, as JSON, the way the API binds a form's embeds.
+- **An event the models can't read ends nothing** on the BEAM: a gateway frame
+  with a field missing or of the wrong type crashed the gateway client's
+  process, and the app's with it as they're linked. It's a
+  `FeedMessage.Malformed` now, which names the event, as Dart reports it on
+  `errors` and the JavaScript package on `malformed`, and the socket goes on.
+  `RawFrame` still has the frame as it came.
 - **Idle and invisible**, the statuses the API takes and the gateway shows
   besides online and do not disturb: `user_status.idle` (3) and
   `user_status.invisible` (4), which `set_status` refused with an
