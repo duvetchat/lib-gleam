@@ -375,6 +375,37 @@ pub fn send_message_with_files_sends_a_multipart_form_test() {
   should.be_false(string.contains(body, "name=\"reference\""))
 }
 
+pub fn a_message_with_files_carries_its_embeds_one_a_field_test() {
+  let #(api, mock) =
+    api_with(fn(_) { Ok(mock_transport.json_response(message_json())) })
+  let embed = fn(key, value) { embed.from_json(object([#(key, ds(value))])) }
+  let _ =
+    methods.send_message(
+      api,
+      "r1",
+      "look",
+      methods.SendMessageOptions(
+        ..methods.send_message_options(),
+        files: [file("cat.png", small_bytes())],
+        embeds: [
+          embed("title", "a title"),
+          embed("description", "the second"),
+        ],
+      ),
+    )
+  let assert [request] = mock_transport.sent(mock)
+  let assert [_, after_first] =
+    string.split(
+      mock_transport.body_text(request),
+      "name=\"embeds\"\r\n\r\n{\"title\":\"a title\"}\r\n",
+    )
+  should.be_true(string.contains(
+    after_first,
+    "name=\"embeds\"\r\n\r\n{\"description\":\"the second\"}\r\n",
+  ))
+  should.be_true(string.contains(after_first, "filename=\"cat.png\""))
+}
+
 pub fn a_reply_that_does_not_mention_its_author_test() {
   let #(api, mock) =
     api_with(fn(request) {
@@ -1906,7 +1937,7 @@ fn user_me_json() -> json.Json {
     #("phone", json.null()),
     #("avatar", json.null()),
     #("banner", json.null()),
-    #("custom", json.string("")),
+    #("bio", json.null()),
     #("created_at", json.string(time)),
     #("updated_at", json.string(time)),
   ])
@@ -1925,7 +1956,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -1939,7 +1970,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -1953,7 +1984,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: Some("Hi 👋"),
+      bio: Some("Hi 👋"),
       status_text: None,
       status_emoji: None,
     )
@@ -1967,7 +1998,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: Some(""),
+      bio: Some(""),
       status_text: None,
       status_emoji: None,
     )
@@ -1981,7 +2012,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: True,
       banner: None,
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -1995,7 +2026,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: True,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -2009,7 +2040,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: Some("b.png"),
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -2019,15 +2050,55 @@ pub fn update_user_sends_only_what_is_given_test() {
   should.equal(bodies, [
     Ok(object([#("username", ds("me"))])),
     Ok(object([#("alias", dnull())])),
-    Ok(object([#("alias", ds("Me")), #("custom", ds("Hi 👋"))])),
-    Ok(object([#("custom", ds(""))])),
+    Ok(object([#("alias", ds("Me")), #("bio", ds("Hi 👋"))])),
+    Ok(object([#("bio", ds(""))])),
     Ok(object([#("avatar", dnull())])),
     Ok(object([#("banner", dnull())])),
     Ok(object([#("avatar", ds("a.png")), #("banner", ds("b.png"))])),
   ])
 }
 
-pub fn set_status_chooses_online_or_do_not_disturb_test() {
+pub fn get_call_history_pages_by_message_id_test() {
+  let notice =
+    json.object([
+      #("id", json.string("d1")),
+      #("conversation_id", json.string("c1")),
+      #("author_id", json.string("u1")),
+      #("content", json.null()),
+      #("type", json.int(3)),
+      #("created_at", json.string(time)),
+      #("updated_at", json.string(time)),
+      #(
+        "call",
+        json.object([
+          #("participants", json.array(["u1", "u2"], json.string)),
+          #("started_at", json.string(time)),
+          #("ended_at", json.string(time)),
+        ]),
+      ),
+    ])
+  let #(api, mock) =
+    api_with(fn(_) {
+      Ok(mock_transport.json_response(json.preprocessed_array([notice])))
+    })
+  let assert Ok([called]) =
+    methods.get_call_history(api, before: None, limit: 50)
+  let assert Ok(_) =
+    methods.get_call_history(api, before: Some(called.id), limit: 100)
+  let assert [newest, older] = mock_transport.sent(mock)
+  should.equal(mock_transport.method(newest), "GET")
+  should.equal(mock_transport.path(newest), "/api/users/@me/calls")
+  should.equal(mock_transport.query(newest), [#("limit", "50")])
+  should.equal(mock_transport.query(older), [
+    #("limit", "100"),
+    #("before", "d1"),
+  ])
+  should.equal(called.type_, message_type.call)
+  let assert Some(call) = called.call
+  should.equal(call.participants, ["u1", "u2"])
+}
+
+pub fn set_status_chooses_any_status_but_offline_test() {
   let #(api, mock) =
     api_with(fn(_) {
       Ok(
@@ -2036,7 +2107,7 @@ pub fn set_status_chooses_online_or_do_not_disturb_test() {
             #("id", json.string("u1")),
             #("username", json.string("me")),
             #("email_verified", json.bool(True)),
-            #("custom", json.string("")),
+            #("bio", json.null()),
             #("status", json.int(2)),
             #("created_at", json.string(time)),
             #("updated_at", json.string(time)),
@@ -2045,6 +2116,7 @@ pub fn set_status_chooses_online_or_do_not_disturb_test() {
       )
     })
   let assert Ok(me) = methods.set_status(api, user_status.dnd)
+  should.equal(me.bio, None)
   let _ = methods.set_status(api, user_status.online)
   let assert [dnd, online] = mock_transport.sent(mock)
   should.equal(mock_transport.method(dnd), "PUT")
@@ -2055,12 +2127,37 @@ pub fn set_status_chooses_online_or_do_not_disturb_test() {
     Ok(object([#("status", di(1))])),
   )
   should.equal(me.status, Some(user_status.dnd))
+  let _ = methods.set_status(api, user_status.idle)
+  let _ = methods.set_status(api, user_status.invisible)
+  let assert [_, _, idle, invisible] = mock_transport.sent(mock)
+  should.equal(
+    #(mock_transport.body_json(idle), mock_transport.body_json(invisible)),
+    #(Ok(object([#("status", di(3))])), Ok(object([#("status", di(4))]))),
+  )
   // Offline isn't a choice: nothing is sent.
   case methods.set_status(api, user_status.offline) {
     Error(error.InvalidArgument(_)) -> Nil
     _ -> should.fail()
   }
-  should.equal(list.length(mock_transport.sent(mock)), 2)
+  let assert Error(error.InvalidArgument(_)) =
+    methods.set_status(api, user_status.from_int(5))
+  should.equal(list.length(mock_transport.sent(mock)), 4)
+}
+
+pub fn a_label_is_what_everyone_sees_test() {
+  should.equal(
+    list.map(
+      [
+        user_status.offline,
+        user_status.online,
+        user_status.dnd,
+        user_status.idle,
+        user_status.invisible,
+      ],
+      user_status.to_label,
+    ),
+    ["offline", "online", "dnd", "idle", "offline"],
+  )
 }
 
 pub fn set_status_a_bots_refusal_keeps_its_status_and_body_test() {

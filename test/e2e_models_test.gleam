@@ -45,7 +45,7 @@ fn message_before_encryption() -> decoding.Object {
       \"sticker_attachment_id\": null, \"embeds\": [],
       \"user\": {\"id\": \"11020202-0202-7002-8002-020202020202\",
         \"username\": \"ana\", \"email_verified\": false, \"alias\": null,
-        \"avatar\": null, \"banner\": null, \"custom\": \"\",
+        \"avatar\": null, \"banner\": null, \"bio\": null,
         \"created_at\": \"2026-10-22T10:00:00.123456789Z\",
         \"updated_at\": \"2026-10-22T10:00:00.123456789Z\",
         \"deleted_at\": null, \"is_bot\": false, \"flags\": 0, \"badges\": 0}}",

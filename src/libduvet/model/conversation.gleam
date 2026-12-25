@@ -21,8 +21,8 @@ pub type ConversationUser {
     banner: Option(String),
     badges: Option(Int),
     is_bot: Bool,
-    /// The bio, empty when there's none.
-    custom: String,
+    /// The bio, none when there's none.
+    bio: Option(String),
     flags: Int,
     email_verified: Option(Bool),
     /// When the account was made and last changed: None only in a user built
@@ -49,7 +49,7 @@ pub fn conversation_user_from_json(
     banner: decoding.optional_string(object, "banner"),
     badges: decoding.optional_int(object, "badges"),
     is_bot: decoding.bool_or(object, "is_bot", False),
-    custom: decoding.string_or(object, "custom", ""),
+    bio: decoding.optional_string(object, "bio"),
     flags: decoding.int_or(object, "flags", 0),
     email_verified: decoding.optional_bool(object, "email_verified"),
     created_at: decoding.optional_time(object, "created_at"),

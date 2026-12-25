@@ -5,6 +5,91 @@ Dart package's X.Y.Z has, so a version names the same features in both. What
 duvet_client hasn't released yet is under "Unreleased" here too, and gets its
 version when the Dart package does.
 
+## Unreleased
+
+What duvet_client has at 4.0.0, marked (4.0.0), and what it hasn't released
+yet.
+
+### Breaking changes
+
+- **The bio is `bio`** (4.0.0), as the API names it now. It sends and reads
+  `custom` no more: every user read with an empty bio, and
+  `update_user(custom:)` set nothing.
+  - `custom` gives way to `bio` on `GatewayUser`, `ConversationUser`,
+    `UserMeResult` and `UserUpdateEvent` (USER_UPDATE): an `Option(String)`,
+    `None` when the user has none, where `custom` was an empty string. A
+    `UserUpdateEvent.bio` of `None` is a bio cleared, no longer an API that
+    left it out.
+  - `update_user(custom:)` gives way to `update_user(bio:)`: `None` leaves it
+    as it is, and an empty one clears it, as `status_text` does.
+- New labelled arguments (4.0.0): `get_my_attachments` and
+  `get_space_attachments` take `bucket`, and `delete_my_bucket` and
+  `delete_space_bucket` take `delete_files` (see "Added").
+- `Refusal` has `NotEnoughRoom` (see "Added"): a `case` over it without a
+  default has to handle it.
+- `transport.Request` has `timeout_ms`, how long the exchange may go without
+  progress. A transport of your own that gives up by itself has to wait that
+  long, as some requests outwait the client's timeout; `transport.hackney`
+  does.
+
+### Added
+
+- **Storage transfers, a storage's files, and a bucket deleted with its files**
+  (4.0.0). A bot gets a 403 from the user's.
+  - `methods.create_my_transfer` and `methods.create_space_transfer` start
+    moving an owner's files from one of its storages to another, as a
+    `rest.CreateTransferPayload` says: its `source` and `target`, each
+    `"default"` (a user's default storage; a space has none) or a bucket's ID,
+    the `attachment_ids` (1000 at most) or the `kinds`
+    (`rest.StorageTransferKind`) to move, with neither every file in the
+    source, and `keep_source`. They answer the `StorageTransfer`, queued, whose
+    STORAGE_TRANSFER_UPDATEs follow it, and wait up to 60 s for it (the
+    client's timeout when longer), as the API probes the buckets first.
+  - A transfer whose files don't fit in its target is a refusal,
+    `error.NotEnoughRoom`, with the bytes it's short: nothing is made.
+  - `get_my_transfers` and `get_space_transfers` list the latest 20, newest
+    first, `get_my_transfer` and `get_space_transfer` read one, and
+    `cancel_my_transfer` and `cancel_space_transfer` stop one after the file
+    it's on.
+  - `get_my_transfer_files` and `get_space_transfer_files` page through a
+    transfer's files by attachment ID: `rest.StorageTransferFile`s, each with
+    its name, its size, its `status` (a `storage_transfer_file_status` value)
+    and, skipped or failed, its `error`.
+  - `get_my_attachments(bucket:)` and `get_space_attachments(bucket:)` list one
+    storage's files: `"default"` or a bucket's ID for a user, a bucket's ID for
+    a space.
+  - `delete_my_bucket(delete_files: True)` and
+    `delete_space_bucket(delete_files: True)` delete a bucket with its files,
+    which the API refuses without it (a 409, `bucket has files`). The API
+    answers once each file is deleted, and they wait for it as long as that
+    takes.
+
+- **Forwards**, which the API has now.
+  - `forwarded_from` on `GatewayMessage` (and `Message`) is a
+    `message.ForwardOrigin`: the message a forward copies, its room and space,
+    and who wrote it, its author or, for a webhook's, its webhook (`None` when
+    it has neither). `None` on every other message, and in MESSAGE_UPDATE, which
+    leaves it out.
+  - `methods.forward_message` forwards a room's message to another room, and
+    answers the copy it posts. The API takes nothing else with a forward but its
+    nonce, so it isn't one of `SendMessageOptions`.
+- **The user's calls**: `methods.get_call_history` pages through the call
+  notices of every conversation the user is in, each since they joined it,
+  newest first (`GET /api/users/@me/calls`), as `DirectMessage`s with their
+  `call`.
+
+### Fixed
+
+- **A message's embeds sent with files** (4.0.0): `send_message` with `files`
+  sent a multipart form that left its `embeds` out, so the message was posted
+  without them, and nothing failed. Each embed goes in an `embeds` field of the
+  form, as JSON, the way the API binds a form's embeds.
+- **Idle and invisible**, the statuses the API takes and the gateway shows
+  besides online and do not disturb: `user_status.idle` (3) and
+  `user_status.invisible` (4), which `set_status` refused with an
+  `InvalidArgument`. `to_label` read an idle user as `offline`; an invisible one
+  does read so, as everyone sees them offline.
+
 ## 3.3.0 – 2026-12-13
 
 The first version since 1.1.0 on Hex: 3.2.0 was never published on its own, so

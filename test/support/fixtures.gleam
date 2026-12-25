@@ -13,13 +13,18 @@ fn read(name: String, variant: String) -> BitArray
 pub fn load(name: String, variant: String) -> decoding.Object {
   case
     json.parse(
-      from: bit_array_to_string(read(name, variant)),
+      from: text(name, variant),
       using: decode.dict(decode.string, decode.dynamic),
     )
   {
     Ok(object) -> object
     Error(_) -> panic as "a fixture is not JSON"
   }
+}
+
+/// The fixture for [name] and [variant], as the server's answer.
+pub fn text(name: String, variant: String) -> String {
+  bit_array_to_string(read(name, variant))
 }
 
 /// An environment variable, or "" when it isn't set.
@@ -60,6 +65,15 @@ pub fn variants(
 /// [object] with [key] set to null, as the server sends it in some cases.
 pub fn with_null(object: decoding.Object, key: String) -> decoding.Object {
   dict.insert(object, key, dynamic.nil())
+}
+
+/// [object] with [key] set to [value].
+pub fn with(
+  object: decoding.Object,
+  key: String,
+  value: dynamic.Dynamic,
+) -> decoding.Object {
+  dict.insert(object, key, value)
 }
 
 /// [object] without [key], as an omitempty field leaves it.

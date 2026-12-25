@@ -97,6 +97,59 @@ test("a file goes as a multipart form with its bytes intact", async () => {
   expect(progress.at(-1)![0]).toBe(progress.at(-1)![1]);
 });
 
+test("a message's embeds go with its files, one a field", async () => {
+  answer = async () => Response.json(await fixture("message_model.full"));
+  const client = new DuvetClient({ ...options, token: "t" });
+
+  await client.sendMessage("room", "look", {
+    files: [{ field: "files", bytes: new Uint8Array(3), filename: "cat.png" }],
+    embeds: [{ title: "a title" }, { description: "the second" }],
+  });
+
+  const headers = { "content-type": seen[0]!.headers.get("content-type")! };
+  const form = await new Response(seen[0]!.body as BodyInit, { headers }).formData();
+  expect(form.getAll("embeds")).toEqual(['{"title":"a title"}', '{"description":"the second"}']);
+});
+
+test("a forward names its message, and says where it came from", async () => {
+  const message = await fixture("message_response.full");
+  answer = () => Response.json(message);
+  const client = new DuvetClient({ ...options, token: "t" });
+
+  const forward = await client.forwardMessage("to", "from", "m0", "n1");
+
+  expect(seen[0]!.path).toBe("/api/rooms/to/messages");
+  expect(JSON.parse(textOf(seen[0]!))).toEqual({ forward: { room_id: "from", message_id: "m0" }, nonce: "n1" });
+  expect(forward.forwardedFrom).toEqual({
+    messageId: message.forwarded_from.message_id,
+    roomId: message.forwarded_from.room_id,
+    spaceId: message.forwarded_from.space_id,
+    authorId: message.forwarded_from.author_id,
+  });
+});
+
+test("a transfer waits past the client's timeout, and one that doesn't fit says how much is missing", async () => {
+  const transfer = await fixture("storage_transfer_update_event.full");
+  answer = async () => {
+    await Bun.sleep(200);
+    return Response.json(transfer);
+  };
+  const client = new DuvetClient({ ...options, token: "t", timeoutMs: 50 });
+  const data = { source: "default", target: "b1", keepSource: false };
+
+  expect((await client.createMyTransfer({ ...data, kinds: ["Image", "Other"] })).id).toBe(transfer.id);
+  expect(JSON.parse(textOf(seen[0]!))).toEqual({
+    source: "default",
+    target: "b1",
+    kinds: ["image", "other"],
+    keep_source: false,
+  });
+
+  answer = async () => Response.json(await fixture("not_enough_room.full"), { status: 413 });
+  const failure = await client.createMyTransfer(data).catch((e) => e);
+  expect(failure.detail.failure.refusal).toEqual({ tag: "NotEnoughRoom", missingBytes: 2 });
+});
+
 test("a failure throws a DuvetError with its status and detail", async () => {
   answer = () => new Response("nope", { status: 404 });
   const client = new DuvetClient({ ...options, token: "t" });
@@ -257,5 +310,5 @@ test("the fixtures of what methods decode read, in every variant", async () => {
 
 test("every REST method is on the client", () => {
   const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(DuvetClient.prototype));
-  expect(methods.filter((name) => name !== "constructor")).toHaveLength(160);
+  expect(methods.filter((name) => name !== "constructor")).toHaveLength(172);
 });

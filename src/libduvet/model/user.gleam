@@ -11,14 +11,15 @@ pub type GatewayUser {
     alias: Option(String),
     avatar: Option(String),
     banner: Option(String),
-    custom: String,
+    /// The bio, none when there's none.
+    bio: Option(String),
     flags: Int,
     badges: Int,
     is_bot: Bool,
     status_id: UserStatus,
-    /// The status the user chose ([online] or [dnd]): only on their own user,
-    /// in READY. None elsewhere, for a bot, and from a gateway from before
-    /// statuses.
+    /// The status the user chose ([online], [dnd], [idle] or [invisible]): only
+    /// on their own user, in READY. None elsewhere, for a bot, and from a
+    /// gateway from before statuses.
     status: Option(UserStatus),
     /// The user's custom status, which clients show beside their name, the
     /// emoji before it: a line of `max_status_text_length` characters at most,
@@ -40,7 +41,7 @@ pub fn from_json(object: decoding.Object) -> GatewayUser {
     alias: decoding.optional_string(object, "alias"),
     avatar: decoding.optional_string(object, "avatar"),
     banner: decoding.optional_string(object, "banner"),
-    custom: decoding.string_or(object, "custom", ""),
+    bio: decoding.optional_string(object, "bio"),
     flags: decoding.int_or(object, "flags", 0),
     badges: decoding.int_or(object, "badges", 0),
     is_bot: decoding.bool_or(object, "is_bot", False),
@@ -67,14 +68,15 @@ pub type UserMeResult {
     phone: Option(String),
     avatar: Option(String),
     banner: Option(String),
-    custom: String,
+    /// The bio, none when there's none.
+    bio: Option(String),
     flags: Int,
     badges: Int,
     is_bot: Bool,
     created_at: Timestamp,
     updated_at: Timestamp,
-    /// The status the user chose: [online] or [dnd]. None for a bot, and from
-    /// an API from before statuses.
+    /// The status the user chose: [online], [dnd], [idle] or [invisible]. None
+    /// for a bot, and from an API from before statuses.
     status: Option(UserStatus),
     /// The custom status, as `GatewayUser`'s `status_text` and `status_emoji`
     /// are.
@@ -93,7 +95,7 @@ pub fn user_me_from_json(object: decoding.Object) -> UserMeResult {
     phone: decoding.optional_string(object, "phone"),
     avatar: decoding.optional_string(object, "avatar"),
     banner: decoding.optional_string(object, "banner"),
-    custom: decoding.string_or(object, "custom", ""),
+    bio: decoding.optional_string(object, "bio"),
     flags: decoding.int_or(object, "flags", 0),
     badges: decoding.int_or(object, "badges", 0),
     is_bot: decoding.bool_or(object, "is_bot", False),

@@ -167,6 +167,31 @@ pub fn interaction_metadata_from_json(
   )
 }
 
+/// Where a forwarded message comes from (`forwarded_from`). The API writes it
+/// as the message is forwarded and never changes it: the message or the room it
+/// names may be gone since, and its reader may not be able to view them.
+pub type ForwardOrigin {
+  ForwardOrigin(
+    /// The message it copies; for a forward of a forward, the first one, whose
+    /// author wrote what it says.
+    message_id: String,
+    room_id: String,
+    space_id: String,
+    /// Who wrote that message: its author or, for a webhook's, its webhook.
+    /// None when it has neither.
+    author_id: Option(String),
+  )
+}
+
+pub fn forward_origin_from_json(object: decoding.Object) -> ForwardOrigin {
+  ForwardOrigin(
+    message_id: decoding.string(object, "message_id"),
+    room_id: decoding.string(object, "room_id"),
+    space_id: decoding.string(object, "space_id"),
+    author_id: decoding.optional_string(object, "author_id"),
+  )
+}
+
 pub type GatewayMessage {
   GatewayMessage(
     id: String,
@@ -199,6 +224,9 @@ pub type GatewayMessage {
     /// The message's components, as the API sends them.
     components: Option(List(decoding.Object)),
     interaction_metadata: Option(InteractionMetadata),
+    /// Where it was forwarded from; None when it isn't a forward. MESSAGE_UPDATE
+    /// leaves it out, as it leaves `pinned_at`.
+    forwarded_from: Option(ForwardOrigin),
   )
 }
 
@@ -246,6 +274,8 @@ pub fn from_json(object: decoding.Object) -> GatewayMessage {
       "interaction_metadata",
     )
       |> option_map(interaction_metadata_from_json),
+    forwarded_from: decoding.optional_object(object, "forwarded_from")
+      |> option_map(forward_origin_from_json),
   )
 }
 
@@ -268,6 +298,8 @@ pub type Message {
     sticker_attachment_id: Option(String),
     /// The default sticker it is, as `GatewayMessage`'s `default_sticker_id`.
     default_sticker_id: Option(String),
+    /// Where it was forwarded from, as `GatewayMessage`'s `forwarded_from`.
+    forwarded_from: Option(ForwardOrigin),
   )
 }
 
@@ -301,6 +333,8 @@ pub fn message_from_json(object: decoding.Object) -> Message {
       "sticker_attachment_id",
     ),
     default_sticker_id: decoding.optional_string(object, "default_sticker_id"),
+    forwarded_from: decoding.optional_object(object, "forwarded_from")
+      |> option_map(forward_origin_from_json),
   )
 }
 

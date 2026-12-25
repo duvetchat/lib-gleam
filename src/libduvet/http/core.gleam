@@ -357,6 +357,7 @@ pub fn signed_file(
       url: signed_url(core.router, url),
       headers: [],
       body: [],
+      timeout_ms: core.timeout_ms,
     )
   case
     send.send_receiving(
@@ -446,6 +447,7 @@ fn send_once(
       url: built.url,
       headers: built.headers,
       body: built.pieces,
+      timeout_ms: meta.timeout,
     )
   send.send_within(
     core.transport,
@@ -487,9 +489,9 @@ pub fn assert_ok(
   }
 }
 
-/// The refusal a status and a body are: those end-to-end encryption, and an
-/// account's deletion, tell apart, with what each carries, as Dart's
-/// `_refusal` reads them; any other an [error.Refused]. A body without what its
+/// The refusal a status and a body are: those end-to-end encryption, an
+/// account's deletion and a storage transfer tell apart, with what each
+/// carries, as Dart's `_refusal` reads them; any other an [error.Refused]. A body without what its
 /// error carries reads as any other.
 pub fn refusal(
   action: String,
@@ -566,6 +568,14 @@ pub fn refusal(
     422, Some("commit refused") ->
       case text("code") {
         Some(code) -> #(error.CommitRefused(code:), retry_after)
+        None -> #(error.Refused, retry_after)
+      }
+    413, _ ->
+      case number("missing_bytes") {
+        Some(missing_bytes) -> #(
+          error.NotEnoughRoom(missing_bytes:),
+          retry_after,
+        )
         None -> #(error.Refused, retry_after)
       }
     _, _ ->
