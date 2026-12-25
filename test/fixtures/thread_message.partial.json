@@ -60,6 +60,12 @@
     "author_id": "s-string",
     "author_name": "s-string"
   },
+  "forwarded_from": {
+    "message_id": "11020202-0202-7002-8002-020202020202",
+    "room_id": "11020202-0202-7002-8002-020202020202",
+    "space_id": "11020202-0202-7002-8002-020202020202",
+    "author_id": null
+  },
   "attachments": [],
   "reactions": [],
   "ref_type": null,

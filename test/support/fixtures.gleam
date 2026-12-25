@@ -67,6 +67,15 @@ pub fn with_null(object: decoding.Object, key: String) -> decoding.Object {
   dict.insert(object, key, dynamic.nil())
 }
 
+/// [object] with [key] set to [value].
+pub fn with(
+  object: decoding.Object,
+  key: String,
+  value: dynamic.Dynamic,
+) -> decoding.Object {
+  dict.insert(object, key, value)
+}
+
 /// [object] without [key], as an omitempty field leaves it.
 pub fn without(object: decoding.Object, key: String) -> decoding.Object {
   dict.delete(object, key)

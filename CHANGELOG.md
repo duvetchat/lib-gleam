@@ -7,7 +7,8 @@ version when the Dart package does.
 
 ## Unreleased
 
-What duvet_client has at 4.0.0.
+What duvet_client has at 4.0.0, marked (4.0.0), and what it hasn't released
+yet.
 
 ### Breaking changes
 
@@ -62,6 +63,16 @@ What duvet_client has at 4.0.0.
     which the API refuses without it (a 409, `bucket has files`). The API
     answers once each file is deleted, and they wait for it as long as that
     takes.
+
+- **Forwards**, which the API has now.
+  - `forwarded_from` on `GatewayMessage` (and `Message`) is a
+    `message.ForwardOrigin`: the message a forward copies, its room and space,
+    and who wrote it, its author or, for a webhook's, its webhook (`None` when
+    it has neither). `None` on every other message, and in MESSAGE_UPDATE, which
+    leaves it out.
+  - `methods.forward_message` forwards a room's message to another room, and
+    answers the copy it posts. The API takes nothing else with a forward but its
+    nonce, so it isn't one of `SendMessageOptions`.
 
 ### Fixed
 

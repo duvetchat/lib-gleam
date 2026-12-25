@@ -1199,6 +1199,44 @@ pub fn send_message(
   request_message(client, path, content, options, message.from_json)
 }
 
+/// Forwards the message [message_id] of the room [from_room_id] to the room: it
+/// posts a copy of its text, type, embeds, sticker and files, as the user's,
+/// whose `forwarded_from` says where it came from. It takes viewing the
+/// message's room, of any space the user is in, besides sending messages in this
+/// one, and carries nothing of its own but [nonce]. It mentions nobody, and
+/// can't be edited.
+///
+/// A message that's gone is a 404, and one in a room the user can't view a 403.
+/// A notice, a message made of components and one with nothing to copy can't be
+/// forwarded (a 400), nor can a conversation's messages, which are end-to-end
+/// encrypted.
+pub fn forward_message(
+  client: client.RestClient,
+  room_id: String,
+  from_room_id from_room_id: String,
+  message_id message_id: String,
+  nonce nonce: Option(String),
+) -> Result(message.GatewayMessage, DuvetError) {
+  request_model(
+    client,
+    "POST",
+    "/api/rooms/" <> room_id <> "/messages",
+    "forward message",
+    json_body([
+      #(
+        "forward",
+        json.object([
+          #("room_id", json.string(from_room_id)),
+          #("message_id", json.string(message_id)),
+        ]),
+      ),
+      ..optional_json_entry("nonce", nonce, json.string)
+    ]),
+    client_default_meta(client),
+    message.from_json,
+  )
+}
+
 /// Sends a voice message to the room: [audio] is a recording in `webm`
 /// (WebM/Opus, as the desktop app records), `ogg` (Ogg/Opus) or `m4a` (AAC in
 /// MP4).
