@@ -2728,27 +2728,39 @@ fn leave_refused(action: String, failure: DuvetError) -> DuvetError {
   }
 }
 
-/// Chooses the user's status: online or do not disturb. Offline isn't a
-/// choice, and nothing is sent for it.
+/// Chooses the user's status: online, do not disturb or idle, which the people
+/// they share a space with see while they're connected, or invisible, with
+/// which they see the user offline. Every session of the user gets what the
+/// others see as USER_STATUS_UPDATE. Answers the user, with the `status` they
+/// chose. Offline isn't a choice (the gateway says it when they have no
+/// connection), and nothing is sent for it; a bot can't choose (403).
 pub fn set_status(
   client: client.RestClient,
   status: user_status.UserStatus,
 ) -> Result(user.UserMeResult, DuvetError) {
-  case status {
-    user_status.UserStatus(1) | user_status.UserStatus(2) -> {
-      let body = json_body([#("status", json.int(user_status.value(status)))])
-      request_model(
-        client,
-        "PUT",
-        "/api/users/@me/status",
-        "set status",
-        body,
-        client_default_meta(client),
-        user.user_me_from_json,
-      )
-    }
-    _ -> Error(error.InvalidArgument("status must be online (1) or dnd (2)"))
-  }
+  let chosen =
+    list.contains(
+      [
+        user_status.online,
+        user_status.dnd,
+        user_status.idle,
+        user_status.invisible,
+      ],
+      status,
+    )
+  use <- refuse_when(
+    !chosen,
+    "status must be online (1), dnd (2), idle (3) or invisible (4)",
+  )
+  request_model(
+    client,
+    "PUT",
+    "/api/users/@me/status",
+    "set status",
+    json_body([#("status", json.int(user_status.value(status)))]),
+    client_default_meta(client),
+    user.user_me_from_json,
+  )
 }
 
 // ---------------------------------------------------------------------------

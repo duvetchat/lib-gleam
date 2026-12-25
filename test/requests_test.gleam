@@ -2098,7 +2098,7 @@ pub fn get_call_history_pages_by_message_id_test() {
   should.equal(call.participants, ["u1", "u2"])
 }
 
-pub fn set_status_chooses_online_or_do_not_disturb_test() {
+pub fn set_status_chooses_any_status_but_offline_test() {
   let #(api, mock) =
     api_with(fn(_) {
       Ok(
@@ -2127,12 +2127,37 @@ pub fn set_status_chooses_online_or_do_not_disturb_test() {
     Ok(object([#("status", di(1))])),
   )
   should.equal(me.status, Some(user_status.dnd))
+  let _ = methods.set_status(api, user_status.idle)
+  let _ = methods.set_status(api, user_status.invisible)
+  let assert [_, _, idle, invisible] = mock_transport.sent(mock)
+  should.equal(
+    #(mock_transport.body_json(idle), mock_transport.body_json(invisible)),
+    #(Ok(object([#("status", di(3))])), Ok(object([#("status", di(4))]))),
+  )
   // Offline isn't a choice: nothing is sent.
   case methods.set_status(api, user_status.offline) {
     Error(error.InvalidArgument(_)) -> Nil
     _ -> should.fail()
   }
-  should.equal(list.length(mock_transport.sent(mock)), 2)
+  let assert Error(error.InvalidArgument(_)) =
+    methods.set_status(api, user_status.from_int(5))
+  should.equal(list.length(mock_transport.sent(mock)), 4)
+}
+
+pub fn a_label_is_what_everyone_sees_test() {
+  should.equal(
+    list.map(
+      [
+        user_status.offline,
+        user_status.online,
+        user_status.dnd,
+        user_status.idle,
+        user_status.invisible,
+      ],
+      user_status.to_label,
+    ),
+    ["offline", "online", "dnd", "idle", "offline"],
+  )
 }
 
 pub fn set_status_a_bots_refusal_keeps_its_status_and_body_test() {

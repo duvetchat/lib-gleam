@@ -17,9 +17,9 @@ pub type GatewayUser {
     badges: Int,
     is_bot: Bool,
     status_id: UserStatus,
-    /// The status the user chose ([online] or [dnd]): only on their own user,
-    /// in READY. None elsewhere, for a bot, and from a gateway from before
-    /// statuses.
+    /// The status the user chose ([online], [dnd], [idle] or [invisible]): only
+    /// on their own user, in READY. None elsewhere, for a bot, and from a
+    /// gateway from before statuses.
     status: Option(UserStatus),
     /// The user's custom status, which clients show beside their name, the
     /// emoji before it: a line of `max_status_text_length` characters at most,
@@ -75,8 +75,8 @@ pub type UserMeResult {
     is_bot: Bool,
     created_at: Timestamp,
     updated_at: Timestamp,
-    /// The status the user chose: [online] or [dnd]. None for a bot, and from
-    /// an API from before statuses.
+    /// The status the user chose: [online], [dnd], [idle] or [invisible]. None
+    /// for a bot, and from an API from before statuses.
     status: Option(UserStatus),
     /// The custom status, as `GatewayUser`'s `status_text` and `status_emoji`
     /// are.

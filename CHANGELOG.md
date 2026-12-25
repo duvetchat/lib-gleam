@@ -84,6 +84,11 @@ yet.
   sent a multipart form that left its `embeds` out, so the message was posted
   without them, and nothing failed. Each embed goes in an `embeds` field of the
   form, as JSON, the way the API binds a form's embeds.
+- **Idle and invisible**, the statuses the API takes and the gateway shows
+  besides online and do not disturb: `user_status.idle` (3) and
+  `user_status.invisible` (4), which `set_status` refused with an
+  `InvalidArgument`. `to_label` read an idle user as `offline`; an invisible one
+  does read so, as everyone sees them offline.
 
 ## 3.3.0 – 2026-12-13
 
