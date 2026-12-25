@@ -82,6 +82,8 @@ yet.
   newest is over 90 days old. `None` in a bot's READY and from a gateway before
   it.
 - **For JavaScript, what the gateway client lacked**:
+  - Voice and call signalling: `WebRTCController`, on a gateway client or a
+    manager, with every message of `gateway/webrtc`, and `VoiceStates`.
   - `client.gateway({ identifyDevice })` names the user's device in each
     identify, which names the app too when the client has a `duvetClient`: the
     gateway hands encryption's events only to connections that do.

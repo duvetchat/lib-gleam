@@ -8,6 +8,8 @@ import {
   DuvetClient,
   GatewayConnectError,
   type GatewayEvents,
+  VoiceStates,
+  WebRTCController,
   reconnectDelay,
 } from "../ts/index";
 
@@ -455,4 +457,192 @@ test("the wait grows, up to a limit, as on the BEAM", () => {
   expect(reconnectDelay(4, 0)).toBe(16_000);
   expect(reconnectDelay(5, 0)).toBe(30_000);
   expect(reconnectDelay(99, 5000)).toBe(30_999);
+});
+
+// ---------------------------------------------------------------------------
+// Voice and calls: `voice_test.gleam`'s, in JavaScript
+// ---------------------------------------------------------------------------
+
+const voiceState = (roomId: string, userId: string, version: number, joined = true, muted = false) => ({
+  roomId,
+  userId,
+  joined,
+  muted,
+  deafened: false,
+  screenSharing: false,
+  camera: false,
+  version,
+  watching: [] as string[],
+  serverMuted: false,
+  serverDeafened: false,
+});
+
+const callOf = (conversationId: string, ...users: Array<[string, number]>) => ({
+  conversationId,
+  initiatorId: "leo",
+  voiceStates: users.map(([userId, version]) => {
+    const { roomId: _, joined: __, serverMuted: ___, serverDeafened: ____, ...state } = voiceState("", userId, version);
+    return state;
+  }),
+});
+
+test("an older voice state than one applied is dropped, a leave's included", () => {
+  const states = new VoiceStates();
+  expect(states.apply(voiceState("r1", "maya", 5))).toBe(true);
+  expect(states.apply(voiceState("r1", "maya", 7, true, true))).toBe(true);
+  // A late one, from before the mute.
+  expect(states.apply(voiceState("r1", "maya", 6))).toBe(false);
+  expect(states.participantsIn("r1").map((p) => p.muted)).toEqual([true]);
+  expect(states.apply(voiceState("r1", "maya", 7, true, true))).toBe(true);
+  expect(states.apply(voiceState("r1", "maya", 9, false))).toBe(true);
+  expect(states.rooms.size).toBe(0);
+  // A "joined" that came after the leave doesn't bring her back.
+  expect(states.apply(voiceState("r1", "maya", 8))).toBe(false);
+  expect(states.participantsIn("r1")).toEqual([]);
+});
+
+test("a call going on replaces what was known of it, but not with older states", () => {
+  const states = new VoiceStates();
+  states.apply(voiceState("c1", "gone", 1));
+  states.apply(voiceState("c1", "maya", 20, false));
+  states.apply(voiceState("other", "leo", 1));
+  states.ongoing(callOf("c1", ["ana", 4], ["maya", 10]));
+  expect(states.participantsIn("c1").map((p) => p.userId)).toEqual(["ana"]);
+  expect(states.participantsIn("c1")[0]).toMatchObject({ roomId: "c1", serverMuted: false, serverDeafened: false });
+  expect(states.participantsIn("other").map((p) => p.userId)).toEqual(["leo"]);
+  states.forget("c1");
+  expect(states.participantsIn("c1")).toEqual([]);
+});
+
+/** A manager on the fake gateway with its voice, connected, and how to push it an event. */
+async function voice() {
+  const manager = rest().gatewayManager({ heartbeatIntervalMs: 60_000 });
+  const controller = new WebRTCController(manager);
+  let s = 0;
+  const push = (type: string, data: unknown) => sockets[0]!.send(JSON.stringify({ event: type, s: ++s, d: { type, data } }));
+  await manager.connectAll();
+  await until(() => received[0]?.length === 1);
+  return { manager, controller, push };
+}
+
+test("the controller keeps who's in voice, and passes on only fresh updates", async () => {
+  const { manager, controller, push } = await voice();
+  const updates: number[] = [];
+  controller.onVoiceStateUpdate((update) => {
+    // It's in the states by then.
+    expect(controller.voiceStates.participantsIn("r1").map((p) => p.userId)).toEqual(["maya"]);
+    updates.push(update.version);
+  });
+  const seen = next(manager, "event", (event) => event.tag === "CallEndedPayloadEvent");
+  push("VOICE_STATE_UPDATE", { room_id: "r1", user_id: "maya", joined: true, version: 5, watching: ["leo"] });
+  push("VOICE_STATE_UPDATE", { room_id: "r1", user_id: "maya", joined: false, version: 4 });
+  push("CALL_ONGOING", { conversation_id: "c1", initiator_id: "leo", voice_states: [{ user_id: "leo", version: 1 }] });
+  push("CALL_ENDED", { conversation_id: "c1" });
+  await seen;
+  expect(updates).toEqual([5]);
+  expect(controller.voiceStates.participantsIn("r1")[0]!.watching).toEqual(["leo"]);
+  // The gateway sends no leave for a call that ended.
+  expect([...controller.voiceStates.rooms.keys()]).toEqual(["r1"]);
+  expect(controller.connection).toBe(1);
+
+  controller.dispose();
+  const last = next(manager, "event");
+  push("VOICE_STATE_UPDATE", { room_id: "r1", user_id: "maya", joined: false, version: 6 });
+  await last;
+  expect(updates).toEqual([5]);
+  manager.destroy();
+});
+
+test("a Space deleted or left takes its voice, and no other's", async () => {
+  const { manager, controller, push } = await voice();
+  const room = (id: string, space: string) => ({
+    id,
+    space_id: space,
+    name: id,
+    type: 2,
+    position: 0,
+    created_at: "2026-10-23T09:00:00Z",
+    updated_at: "2026-10-23T09:00:00Z",
+  });
+  for (const [space, id] of [["s1", "r1"], ["s2", "r2"]] as const) {
+    push("SPACE_CREATE", {
+      space: { id: space, name: space, owner_id: "u1", created_at: "2026-10-23T09:00:00Z", updated_at: "2026-10-23T09:00:00Z" },
+      rooms: { [id]: room(id, space) },
+      roles_permissions: {},
+      owner_id: "u1",
+      voice_states: [{ room_id: id, user_id: "maya", version: 1 }],
+    });
+  }
+  // A room made since.
+  push("ROOM_CREATE", room("r3", "s1"));
+  const joined = next(manager, "event", (event) => event.tag === "VoiceStateUpdatedEvent");
+  push("VOICE_STATE_UPDATE", { room_id: "r3", user_id: "leo", joined: true, version: 2 });
+  await joined;
+  expect([...controller.voiceStates.rooms.keys()].sort()).toEqual(["r1", "r2", "r3"]);
+
+  const deleted = next(manager, "event", (event) => event.tag === "SpaceDeletedEvent");
+  push("SPACE_DELETE", { id: "s1" });
+  await deleted;
+  expect([...controller.voiceStates.rooms.keys()]).toEqual(["r2"]);
+  manager.destroy();
+});
+
+test("each voice and call message goes as the gateway reads it", async () => {
+  const { manager, controller } = await voice();
+  const offer = { type: "offer", sdp: "v=0" };
+  const sent = [
+    controller.joinVoice("r1", offer, { tracks: { "2": "camera" } }),
+    controller.joinVoice("r1", offer, { videoOff: true }),
+    controller.syncVoice("r1", {
+      muted: true,
+      deafened: false,
+      screenSharing: true,
+      camera: false,
+      videoOff: false,
+      watching: ["leo"],
+    }),
+    controller.sendIceCandidate("r1", { candidate: "candidate:1", sdpMid: "0", sdpMLineIndex: 0, usernameFragment: null }),
+    controller.sendAnswer("r1", { type: "answer", sdp: "v=0" }),
+    controller.sendRenegotiateOffer("r1", offer),
+    controller.sendRenegotiateOffer("r1", offer, { "3": "camera" }),
+    controller.leaveVoice("r1"),
+    controller.initiateCall("c1", ["maya"]),
+    controller.acceptCall("c1"),
+    controller.declineCall("c1"),
+    controller.cancelCall("c1"),
+    controller.leaveCall("c1"),
+  ];
+  expect(sent).toEqual(sent.map(() => true));
+  await until(() => received[0]?.length === 14);
+  expect(received[0]!.slice(1)).toEqual([
+    { type: "VOICE_JOIN", data: { room_id: "r1", offer, tracks: { "2": "camera" }, video_off: false } },
+    { type: "VOICE_JOIN", data: { room_id: "r1", offer, video_off: true } },
+    {
+      type: "VOICE_SYNC",
+      data: {
+        room_id: "r1",
+        muted: true,
+        deafened: false,
+        screen_sharing: true,
+        camera: false,
+        video_off: false,
+        watching: ["leo"],
+      },
+    },
+    {
+      type: "WEBRTC_ICE_CANDIDATE",
+      data: { room_id: "r1", candidate: { candidate: "candidate:1", sdpMid: "0", sdpMLineIndex: 0 } },
+    },
+    { type: "WEBRTC_ANSWER", data: { room_id: "r1", answer: { type: "answer", sdp: "v=0" } } },
+    { type: "WEBRTC_RENEGOTIATE_OFFER", data: { room_id: "r1", offer } },
+    { type: "WEBRTC_RENEGOTIATE_OFFER", data: { room_id: "r1", offer, tracks: { "3": "camera" } } },
+    { type: "VOICE_LEAVE", data: { room_id: "r1" } },
+    { type: "CALL_INITIATE", data: { conversation_id: "c1", member_ids: ["maya"] } },
+    { type: "CALL_ACCEPT", data: { conversation_id: "c1" } },
+    { type: "CALL_DECLINE", data: { conversation_id: "c1" } },
+    { type: "CALL_CANCEL", data: { conversation_id: "c1" } },
+    { type: "CALL_LEAVE", data: { conversation_id: "c1" } },
+  ]);
+  manager.destroy();
+  expect(controller.leaveCall("c1")).toBe(false);
 });
