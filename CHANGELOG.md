@@ -5,6 +5,23 @@ Dart package's X.Y.Z has, so a version names the same features in both. What
 duvet_client hasn't released yet is under "Unreleased" here too, and gets its
 version when the Dart package does.
 
+## Unreleased
+
+What duvet_client has at 4.0.0.
+
+### Breaking changes
+
+- **The bio is `bio`** (4.0.0), as the API names it now. It sends and reads
+  `custom` no more: every user read with an empty bio, and
+  `update_user(custom:)` set nothing.
+  - `custom` gives way to `bio` on `GatewayUser`, `ConversationUser`,
+    `UserMeResult` and `UserUpdateEvent` (USER_UPDATE): an `Option(String)`,
+    `None` when the user has none, where `custom` was an empty string. A
+    `UserUpdateEvent.bio` of `None` is a bio cleared, no longer an API that
+    left it out.
+  - `update_user(custom:)` gives way to `update_user(bio:)`: `None` leaves it
+    as it is, and an empty one clears it, as `status_text` does.
+
 ## 3.3.0 – 2026-12-13
 
 The first version since 1.1.0 on Hex: 3.2.0 was never published on its own, so

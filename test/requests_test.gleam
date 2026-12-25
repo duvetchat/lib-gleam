@@ -1906,7 +1906,7 @@ fn user_me_json() -> json.Json {
     #("phone", json.null()),
     #("avatar", json.null()),
     #("banner", json.null()),
-    #("custom", json.string("")),
+    #("bio", json.null()),
     #("created_at", json.string(time)),
     #("updated_at", json.string(time)),
   ])
@@ -1925,7 +1925,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -1939,7 +1939,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -1953,7 +1953,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: Some("Hi 👋"),
+      bio: Some("Hi 👋"),
       status_text: None,
       status_emoji: None,
     )
@@ -1967,7 +1967,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: Some(""),
+      bio: Some(""),
       status_text: None,
       status_emoji: None,
     )
@@ -1981,7 +1981,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: True,
       banner: None,
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -1995,7 +1995,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: True,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -2009,7 +2009,7 @@ pub fn update_user_sends_only_what_is_given_test() {
       clear_avatar: False,
       banner: Some("b.png"),
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: None,
       status_emoji: None,
     )
@@ -2019,8 +2019,8 @@ pub fn update_user_sends_only_what_is_given_test() {
   should.equal(bodies, [
     Ok(object([#("username", ds("me"))])),
     Ok(object([#("alias", dnull())])),
-    Ok(object([#("alias", ds("Me")), #("custom", ds("Hi 👋"))])),
-    Ok(object([#("custom", ds(""))])),
+    Ok(object([#("alias", ds("Me")), #("bio", ds("Hi 👋"))])),
+    Ok(object([#("bio", ds(""))])),
     Ok(object([#("avatar", dnull())])),
     Ok(object([#("banner", dnull())])),
     Ok(object([#("avatar", ds("a.png")), #("banner", ds("b.png"))])),
@@ -2036,7 +2036,7 @@ pub fn set_status_chooses_online_or_do_not_disturb_test() {
             #("id", json.string("u1")),
             #("username", json.string("me")),
             #("email_verified", json.bool(True)),
-            #("custom", json.string("")),
+            #("bio", json.null()),
             #("status", json.int(2)),
             #("created_at", json.string(time)),
             #("updated_at", json.string(time)),
@@ -2045,6 +2045,7 @@ pub fn set_status_chooses_online_or_do_not_disturb_test() {
       )
     })
   let assert Ok(me) = methods.set_status(api, user_status.dnd)
+  should.equal(me.bio, None)
   let _ = methods.set_status(api, user_status.online)
   let assert [dnd, online] = mock_transport.sent(mock)
   should.equal(mock_transport.method(dnd), "PUT")

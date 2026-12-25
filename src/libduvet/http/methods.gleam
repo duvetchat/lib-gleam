@@ -2422,7 +2422,9 @@ pub fn me(client: client.RestClient) -> Result(user.UserMeResult, DuvetError) {
 }
 
 /// Updates the user. Only the arguments given are sent, and the API keeps what
-/// is left out. Clearing sends null for the alias, avatar or banner.
+/// is left out. Clearing sends null for the alias, avatar or banner. [bio] is
+/// the bio: the API trims it and takes `multipart.max_bio_length` characters
+/// at most (a 400 past that), and an empty one clears it.
 ///
 /// [status_text] and [status_emoji] are the custom status, and an empty one
 /// clears it. The API trims the text and takes one line of
@@ -2439,7 +2441,7 @@ pub fn update_user(
   clear_avatar clear_avatar: Bool,
   banner banner: Option(String),
   clear_banner clear_banner: Bool,
-  custom custom: Option(String),
+  bio bio: Option(String),
   status_text status_text: Option(String),
   status_emoji status_emoji: Option(String),
 ) -> Result(user.UserMeResult, DuvetError) {
@@ -2462,7 +2464,7 @@ pub fn update_user(
           None, True -> [#("banner", json.null())]
           None, False -> []
         },
-        optional_json_entry("custom", custom, json.string),
+        optional_json_entry("bio", bio, json.string),
         optional_json_entry("status_text", status_text, json.string),
         optional_json_entry("status_emoji", status_emoji, json.string),
       ]),
