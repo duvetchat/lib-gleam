@@ -143,6 +143,30 @@ pub type GatewayEnvelope {
   )
 }
 
+/// The frame as the models read it, or why they can't: an event with a field
+/// missing or of the wrong type. A client goes on after one, as Dart's does
+/// after whatever its reader throws.
+@internal
+pub fn read(object: decoding.Object) -> Result(GatewayEnvelope, String) {
+  case decoding.rescue(fn() { from_json(object) }) {
+    Ok(envelope) -> Ok(envelope)
+    Error(cause) ->
+      Error("a " <> type_of(object) <> " event couldn't be read: " <> cause)
+  }
+}
+
+fn type_of(object: decoding.Object) -> String {
+  let type_ =
+    decoding.rescue(fn() {
+      decoding.optional_object(object, "d")
+      |> option.then(decoding.optional_string(_, "type"))
+    })
+  case type_ {
+    Ok(Some(type_)) -> type_
+    _ -> "gateway"
+  }
+}
+
 pub fn from_json(object: decoding.Object) -> GatewayEnvelope {
   let data = case decoding.optional_object(object, "d") {
     Some(d) -> d

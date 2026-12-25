@@ -73,11 +73,30 @@ export interface GatewayOptions {
   connectTimeoutMs?: number;
   /** Sent in identify: "desktop", "web" or "mobile". */
   platform?: string;
+  /**
+   * The device of the user this connection is for, which each identify names, read as each
+   * one goes out: the gateway hands a device's events (DEVICE_MESSAGE, KEY_PACKAGES_LOW) only
+   * to the connections that named it. The identify also names the app as the client's
+   * `duvetClient` does, and the gateway hands end-to-end encryption's events only to an app
+   * that has it. A resumed session keeps the device its first identify named, so a device
+   * named later takes effect on a new session: `wantFreshSession`, then a new socket.
+   */
+  identifyDevice?: () => string | null | undefined;
   log?: (message: string) => void;
   /** @internal The gateway's 45s and 15s, shortened by tests. */
   heartbeatIntervalMs?: number;
   /** @internal */
   heartbeatAckTimeoutMs?: number;
+}
+
+export interface ConnectOptions {
+  /**
+   * A socket the app opened to the gateway already, before this package had loaded, say:
+   * opening or open, for the address this client would open and with nothing sent on it. The
+   * client takes it on instead of opening one. One for another address, or closed, is no
+   * use: it's closed, and the client opens its own.
+   */
+  socket?: WebSocket | null;
 }
 
 /** Why `connect` ended without a socket. */
@@ -126,7 +145,11 @@ export class GatewayClient {
   private failures = 0;
   private lastSeq = 0;
   private sessionToken: string | null = null;
-  private freshWanted = false;
+  /**
+   * Set by `wantFreshSession` to the sockets opened by then: a READY on a later one ends it,
+   * as each socket sends its identify as it opens, and that one's went out after the call.
+   */
+  private freshAfter: number | null = null;
   private resuming = false;
   private probing = false;
   private resumedFrom = 0;
@@ -134,6 +157,8 @@ export class GatewayClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private ackTimer: ReturnType<typeof setTimeout> | undefined;
   private connections = 0;
+  private lastHeardAt: number | null = null;
+  private silence = 0;
 
   /** @internal */
   constructor(
@@ -161,15 +186,26 @@ export class GatewayClient {
     return this.socket ? this.connections : null;
   }
 
+  /**
+   * How long the gateway had said nothing when the last READY came, in milliseconds: 0 for a
+   * client's first. A laptop that slept through a call shouldn't open its microphone again.
+   */
+  get silenceBeforeReady(): number {
+    return this.silence;
+  }
+
   /** Opens a socket and identifies on it, after closing the one open before. */
-  connect(): Promise<void> {
-    if (this.destroyed) return Promise.reject(new GatewayConnectError(null));
+  connect(options: ConnectOptions = {}): Promise<void> {
+    if (this.destroyed) {
+      if (options.socket) closeQuietly(options.socket);
+      return Promise.reject(new GatewayConnectError(null));
+    }
     this.stopped = false;
     this.cancelRetry();
     return new Promise((resolve, reject) => {
       this.connectWaiter?.reject(new GatewayConnectError(null));
       this.connectWaiter = { resolve, reject };
-      this.startAttempt(this.reconnecting);
+      this.startAttempt(this.reconnecting, options.socket);
     });
   }
 
@@ -199,7 +235,7 @@ export class GatewayClient {
 
   /** Makes the next identify start a new session, with READY. */
   wantFreshSession(): void {
-    this.freshWanted = true;
+    this.freshAfter = this.connections;
   }
 
   /** Ends the wait before the next attempt, and answers whether there was one. */
@@ -229,7 +265,7 @@ export class GatewayClient {
   // Opening
   // -------------------------------------------------------------------------
 
-  private startAttempt(reconnecting: boolean): void {
+  private startAttempt(reconnecting: boolean, early?: WebSocket | null): void {
     this.closeSocket();
     this.dropOpening();
     if (!reconnecting) this.setState("connecting");
@@ -242,12 +278,18 @@ export class GatewayClient {
     const headers = Object.fromEntries([...(rest as any).auth_headers(this.handle)].map(([k, v]: any) => [k, v]));
 
     let socket: WebSocket;
-    try {
-      // Bun and Node take headers here; browsers can't, and the token in the URL stands in.
-      socket = new (WebSocket as any)(url, { headers });
-    } catch (cause) {
-      this.openFailed(`connect failed: ${this.mask(String(cause))}`);
-      return;
+    if (early && isUsable(early, url)) {
+      this.log("taking the socket the app opened");
+      socket = early;
+    } else {
+      if (early) closeQuietly(early);
+      try {
+        // Bun and Node take headers here; browsers can't, and the token in the URL stands in.
+        socket = new (WebSocket as any)(url, { headers });
+      } catch (cause) {
+        this.openFailed(`connect failed: ${this.mask(String(cause))}`);
+        return;
+      }
     }
     this.opening = socket;
     this.openTimer = setTimeout(() => {
@@ -256,7 +298,7 @@ export class GatewayClient {
       this.openFailed("Timeout: the gateway did not take the socket");
     }, this.options.connectTimeoutMs ?? 15_000);
 
-    socket.onopen = () => {
+    const opened = () => {
       if (this.opening !== socket) return;
       clearTimeout(this.openTimer);
       this.opening = null;
@@ -273,6 +315,7 @@ export class GatewayClient {
       this.settleConnect(null);
       this.settle(true);
     };
+    socket.onopen = opened;
     socket.onmessage = (message) => {
       if (this.socket === socket && typeof message.data === "string") this.handleText(message.data);
     };
@@ -288,6 +331,8 @@ export class GatewayClient {
         this.dropped(`socket closed (${event.code} ${event.reason})`);
       }
     };
+    // The app's own socket may have opened before.
+    if (socket.readyState === WebSocket.OPEN) opened();
   }
 
   private openFailed(error: string): void {
@@ -424,7 +469,7 @@ export class GatewayClient {
 
   private identify(): void {
     const resuming =
-      (this.options.resume ?? false) && this.sessionToken !== null && this.lastSeq > 0 && !this.freshWanted;
+      (this.options.resume ?? false) && this.sessionToken !== null && this.lastSeq > 0 && this.freshAfter === null;
     const data: Record<string, unknown> = { token: (rest as any).token(this.handle) };
     if (this.lastSeq > 0) data.last_seq = this.lastSeq;
     if (resuming) data.session_token = this.sessionToken;
@@ -433,6 +478,10 @@ export class GatewayClient {
       data.num_shards = this.shard.count;
     }
     if (this.options.platform) data.platform = this.options.platform;
+    const app = (rest as any).duvet_client(this.handle);
+    if (app instanceof Some) data.client = app[0];
+    const device = this.options.identifyDevice?.();
+    if (device) data.device_id = device;
     const sent = this.sendJson({ type: "identify", data });
     this.log(`identify sent (shard=${this.shard.id}/${this.shard.count}, seq=${this.lastSeq}${resuming ? ", resuming" : ""})`);
     if (resuming && sent) {
@@ -455,46 +504,58 @@ export class GatewayClient {
   private handleText(text: string): void {
     const parsed = (rest as any).parse_frame(text);
     if (!(parsed instanceof Ok)) {
-      this.log("malformed message");
-      this.feed.emit("malformed", "a gateway frame isn't JSON");
+      this.malformed("a gateway frame isn't JSON");
       return;
     }
     const object = parsed[0];
     this.feed.emit("raw", text);
-    const type: string = decoders.string_or(object, "event", "");
+    const named = decoders.rescue(() => decoders.string_or(object, "event", ""));
+    const type: string = named instanceof Ok ? named[0] : "";
     if (type.toLowerCase() === "close-with-reason") {
-      const close = decodeGatewayCloseReason(envelopes.close_reason_from_json(object, this.shard.id));
+      const reason = decoders.rescue(() => envelopes.close_reason_from_json(object, this.shard.id));
+      if (!(reason instanceof Ok)) {
+        this.malformed(`a close reason couldn't be read: ${reason[0]}`);
+        return;
+      }
+      const close = decodeGatewayCloseReason(reason[0]);
       this.log(`the gateway closes the socket: ${close.code} ${close.reason}`);
       if (close.code === 4000) this.stopped = true;
       this.feed.emit("close", close);
       return;
     }
+    const now = Date.now();
+    const silence = this.lastHeardAt === null ? 0 : now - this.lastHeardAt;
+    this.lastHeardAt = now;
     if (type.toUpperCase() === "HEARTBEAT_ACK") {
       this.onAck();
       return;
     }
-    // The models panic on a frame they can't read; on the BEAM that ends the actor, here it's one bad frame.
-    let frame: any;
-    let payload: GatewayEventPayload | null = null;
-    try {
-      frame = envelopes.from_json(object);
-      if (frame.d instanceof Some) payload = decodeGatewayEventPayload(frame.d[0]);
-    } catch (cause) {
-      this.log(`malformed ${type}: ${String(cause)}`);
-      this.feed.emit("malformed", `a ${type} frame couldn't be read`);
+    const read = envelopes.read(object);
+    if (!(read instanceof Ok)) {
+      this.malformed(read[0]);
       return;
     }
+    const frame = read[0];
+    const payload: GatewayEventPayload | null = frame.d instanceof Some ? decodeGatewayEventPayload(frame.d[0]) : null;
     if (frame.s > 0) this.lastSeq = frame.s;
     if (!payload) {
       this.log(`warning: received event with null payload (type=${type})`);
       return;
     }
     if (payload.tag === "ReadyEvent") {
+      this.silence = silence;
       this.sessionToken = payload.data.sessionToken;
-      this.freshWanted = false;
+      // Only on a socket opened after wantFreshSession: see the field.
+      if (this.freshAfter !== null && this.connections > this.freshAfter) this.freshAfter = null;
       this.resuming = false;
     }
     this.feed.emit("event", payload);
+  }
+
+  /** What a frame said is lost, not the connection: the next one reads, and `raw` has this one if it was JSON. */
+  private malformed(cause: string): void {
+    this.log(`malformed message: ${cause}`);
+    this.feed.emit("malformed", cause);
   }
 
   // -------------------------------------------------------------------------
@@ -517,6 +578,12 @@ export class GatewayClient {
     if (token === "") return text;
     return text.replaceAll((apiRouter as any).encode_query_component(token), "***").replaceAll(token, "***");
   }
+}
+
+/** Whether `socket`, which the app opened, can be the client's connection to `url`. */
+function isUsable(socket: WebSocket, url: string): boolean {
+  const live = socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN;
+  return live && new URL(socket.url).href === new URL(url).href;
 }
 
 function closeQuietly(socket: WebSocket): void {
@@ -576,6 +643,11 @@ export class GatewayManager {
   /** Shard 0's connection number, or null while it has no socket. */
   get connection(): number | null {
     return this.shards[0]?.connection ?? null;
+  }
+
+  /** Shard 0's `silenceBeforeReady`, in milliseconds; 0 before it connects. */
+  get silenceBeforeReady(): number {
+    return this.shards[0]?.silenceBeforeReady ?? 0;
   }
 
   /** Shuts down every shard for good. */

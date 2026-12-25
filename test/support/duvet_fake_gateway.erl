@@ -33,6 +33,7 @@
     set_resumes/2,
     set_answers_resumes/2,
     set_hold_ready/2,
+    set_acks/2,
     heartbeats/1,
     wait_heartbeats/2,
     messages/1,
@@ -112,6 +113,10 @@ set_answers_resumes(Server, Answers) ->
 %% on; letting go sends the READYs held, in order.
 set_hold_ready(Server, Hold) -> call(Server, {set_hold_ready, Hold}), nil.
 
+%% Whether heartbeats are answered: while not, the gateway looks gone though
+%% its socket is open.
+set_acks(Server, Acks) -> call(Server, {set_acks, Acks}), nil.
+
 heartbeats(Server) -> call(Server, heartbeats).
 
 wait_heartbeats(Server, Count) -> call(Server, {wait, heartbeats, Count}), nil.
@@ -143,6 +148,7 @@ wait_messages(Server, Count) -> call(Server, {wait, messages, Count}), nil.
     answers_resumes = true,
     hold_ready = false,
     held_ready = [],
+    acks = true,
     heartbeats = 0,
     messages = [],
     waiters = []
@@ -221,6 +227,9 @@ reply({set_resumes, Resumes}, From, Ref, State) ->
 reply({set_answers_resumes, Answers}, From, Ref, State) ->
     From ! {Ref, ok},
     State#state{answers_resumes = Answers};
+reply({set_acks, Acks}, From, Ref, State) ->
+    From ! {Ref, ok},
+    State#state{acks = Acks};
 reply({set_hold_ready, true}, From, Ref, State) ->
     From ! {Ref, ok},
     State#state{hold_ready = true};
@@ -601,7 +610,7 @@ set_silent(Pid, Silent, State = #state{socks = Socks}) ->
 heartbeat(Pid, State = #state{heartbeats = N}) ->
     State1 = State#state{heartbeats = N + 1},
     State2 = notify(heartbeats, State1),
-    case silent(Pid, State2) of
+    case silent(Pid, State2) orelse not State2#state.acks of
         true ->
             State2;
         false ->
