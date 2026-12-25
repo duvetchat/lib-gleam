@@ -97,6 +97,19 @@ test("a file goes as a multipart form with its bytes intact", async () => {
   expect(progress.at(-1)![0]).toBe(progress.at(-1)![1]);
 });
 
+test("an upload has the time its body takes, besides the timeout", async () => {
+  answer = async () => {
+    await Bun.sleep(500);
+    return Response.json(await fixture("message_model.full"));
+  };
+  const client = new DuvetClient({ ...options, token: "t", timeoutMs: 100 });
+  // 128 KB a second: this one has 2 seconds more.
+  const files = [{ field: "files", bytes: new Uint8Array(256_000), filename: "data.bin" }];
+  expect((await client.sendMessage("room", "with a file", { files })).id).toBeString();
+  const failure = await client.sendMessage("room", "alone").catch((cause) => cause);
+  expect(failure.detail.tag).toBe("RequestTimeout");
+});
+
 test("a message's embeds go with its files, one a field", async () => {
   answer = async () => Response.json(await fixture("message_model.full"));
   const client = new DuvetClient({ ...options, token: "t" });

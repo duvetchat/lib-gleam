@@ -274,8 +274,9 @@ export class GatewayClient {
     const router: any = (rest as any).router(this.handle);
     const authority = `${router.secure ? "wss" : "ws"}://${(apiRouter as any).custom_api_url(router, "ws")}`;
     this.log(`connecting to ${authority}/gateway`);
+    // The token goes in the URL alone, where the gateway looks for it first: a browser's socket
+    // takes no headers, and reads an attempt at them as a subprotocol, which it refuses.
     const url = `${authority}/gateway?token=${(apiRouter as any).encode_query_component(token)}`;
-    const headers = Object.fromEntries([...(rest as any).auth_headers(this.handle)].map(([k, v]: any) => [k, v]));
 
     let socket: WebSocket;
     if (early && isUsable(early, url)) {
@@ -284,8 +285,7 @@ export class GatewayClient {
     } else {
       if (early) closeQuietly(early);
       try {
-        // Bun and Node take headers here; browsers can't, and the token in the URL stands in.
-        socket = new (WebSocket as any)(url, { headers });
+        socket = new WebSocket(url);
       } catch (cause) {
         this.openFailed(`connect failed: ${this.mask(String(cause))}`);
         return;

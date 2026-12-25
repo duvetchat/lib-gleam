@@ -40,3 +40,7 @@ jobs:
           bun run check
           bun test spec
           sh tool/smoke.sh
+      - working-directory: js
+        run: |
+          bunx playwright install --with-deps chromium webkit
+          bun run browser

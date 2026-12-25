@@ -139,11 +139,6 @@ pub fn is_bot(client: RestClient) -> Bool {
   client.auth == core.Bot
 }
 
-/// The headers the gateway's upgrade carries.
-pub fn auth_headers(client: RestClient) -> List(#(String, String)) {
-  core.auth_headers(token(client), session_token(client), client.auth)
-}
-
 pub fn default_meta(client: RestClient) -> core.Meta(a) {
   core.Meta(
     query: [],
