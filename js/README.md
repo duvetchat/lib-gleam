@@ -80,6 +80,11 @@ reports `raw` (a frame as it came), `malformed`, `state`, `resumed`, `close`,
 `connectFailed` and `destroyed`. `client.gatewayManager().connectAll(shards)` runs one
 socket per shard with one set of listeners.
 
+An app with end-to-end encryption names itself with `duvetClient` and the user's device with
+`identifyDevice`, read at each identify; the gateway hands it encryption's events then. One
+that opens its socket before its JavaScript has loaded hands it over with
+`gateway.connect({ socket })`.
+
 ## Bots
 
 A bot authenticates with its token alone. Its endpoints are on `.bot`, and their bodies
@@ -105,8 +110,6 @@ await gateway.connect();
 - Requests can't be aborted, only time out. `onProgress` reports only that the whole body
   went, because `fetch` doesn't report uploads.
 - A refused gateway upgrade has no HTTP status (`httpStatus` is null): `WebSocket` hides it.
-- A bad frame is reported as `malformed` and the socket goes on, where the BEAM's actor
-  would crash.
 
 ## Development
 

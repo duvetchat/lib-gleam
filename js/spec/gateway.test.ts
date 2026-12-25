@@ -2,7 +2,14 @@
 // BEAM's gateway and resume suites check.
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import { type GatewayClient, DuvetClient, GatewayConnectError, type GatewayEvents, reconnectDelay } from "../ts/index";
+import {
+  type ClientOptions,
+  type GatewayClient,
+  DuvetClient,
+  GatewayConnectError,
+  type GatewayEvents,
+  reconnectDelay,
+} from "../ts/index";
 
 const fixtures = join(import.meta.dir, "../../test/fixtures");
 
@@ -18,6 +25,7 @@ const server = Bun.serve<Data>({
   fetch(request, srv) {
     if (refuse) return new Response("no", { status: 401 });
     const url = new URL(request.url);
+    if (url.pathname === "/api/auth/refresh") return Response.json({ token: "new", session_token: "ses2" });
     if (srv.upgrade(request, { data: { headers: request.headers, url } })) return undefined;
     return new Response("not a socket", { status: 400 });
   },
@@ -47,8 +55,15 @@ afterEach(() => {
   refuse = false;
 });
 
-const rest = (token = "tok") =>
-  new DuvetClient({ ws: `localhost:${server.port}`, api: `localhost:${server.port}`, secure: false, token, sessionToken: "ses" });
+const rest = (token = "tok", options: ClientOptions = {}) =>
+  new DuvetClient({
+    ws: `localhost:${server.port}`,
+    api: `localhost:${server.port}`,
+    secure: false,
+    token,
+    sessionToken: "ses",
+    ...options,
+  });
 
 function gateway(options: Parameters<DuvetClient["gateway"]>[0] = {}, client = rest()) {
   const made = client.gateway({ heartbeatIntervalMs: 60_000, ...options });
@@ -138,7 +153,13 @@ test("an event the models can't read is reported, and the socket goes on", async
   expect(await malformed).toContain("isn't JSON");
   const bad = next(client, "malformed");
   sockets[0]!.send(JSON.stringify({ event: "READY", s: 1, d: { type: "READY", data: { user: 3 } } }));
-  expect(await bad).toContain("READY");
+  expect(await bad).toBe("a READY event couldn't be read: a model field has the wrong type");
+  const unnamed = next(client, "malformed");
+  sockets[0]!.send(JSON.stringify({ event: 3, s: "two" }));
+  expect(await unnamed).toContain("couldn't be read");
+  const close = next(client, "malformed");
+  sockets[0]!.send(JSON.stringify({ event: "close-with-reason", code: "x" }));
+  expect(await close).toContain("a close reason couldn't be read");
   expect(client.state).toBe("connected");
 });
 
@@ -207,6 +228,117 @@ test("a fresh session is asked for when wanted", async () => {
   await connected;
   await until(() => received[1]?.length === 1);
   expect(received[1]![0].data.session_token).toBeUndefined();
+});
+
+test("the app goes in each identify, and its device once it has one", async () => {
+  let device: string | null = null;
+  const client = gateway({ identifyDevice: () => device }, rest("tok", { duvetClient: "web/1.2.0" }));
+  await client.connect();
+  await until(() => received[0]?.length === 1);
+  expect(received[0]![0].data).toEqual({ token: "tok", client: "web/1.2.0" });
+
+  // The app registers the device, and connects again to name it at once.
+  device = "device-1";
+  client.wantFreshSession();
+  await client.connect();
+  await until(() => received[1]?.length === 1);
+  expect(received[1]![0].data).toEqual({ token: "tok", client: "web/1.2.0", device_id: "device-1" });
+  expect(client.connection).toBe(2);
+  await until(() => sockets[0]!.readyState === WebSocket.CLOSED);
+});
+
+test("a fresh session wanted while READY is on its way waits for the next one", async () => {
+  const client = gateway({ resume: true });
+  await client.connect();
+  client.wantFreshSession();
+  // The READY of the identify that went out before the wish.
+  const ready = next(client, "event");
+  sockets[0]!.send(await readyFrame(3));
+  await ready;
+  const connected = next(client, "state", (state) => state === "connected");
+  sockets[0]!.close();
+  await connected;
+  await until(() => received[1]?.length === 1);
+  expect(received[1]![0].data.session_token).toBeUndefined();
+
+  // The new session's own READY ends the wish: it's the one resumed from then on.
+  const again = next(client, "event");
+  sockets[1]!.send(await readyFrame(4));
+  await again;
+  const back = next(client, "state", (state) => state === "connected");
+  sockets[1]!.close();
+  await back;
+  await until(() => (received[2]?.length ?? 0) > 0);
+  expect(typeof received[2]![0].data.session_token).toBe("string");
+});
+
+test("a session renewed after a refusal identifies with its new token", async () => {
+  const api = rest();
+  const client = gateway({}, api);
+  await client.connect();
+  const close = next(client, "close");
+  sockets[0]!.send(JSON.stringify({ event: "close-with-reason", code: 4004, reason: "session ended" }));
+  sockets[0]!.close();
+  expect((await close).code).toBe(4004);
+  await api.refreshSession();
+  await until(() => received[1]?.length === 1);
+  expect(sockets[1]!.data.url.searchParams.get("token")).toBe("new");
+  expect(received[1]![0].data.token).toBe("new");
+});
+
+test("silence before READY is how long the gateway had said nothing", async () => {
+  const client = gateway();
+  const first = next(client, "event");
+  await client.connect();
+  sockets[0]!.send(await readyFrame());
+  await first;
+  expect(client.silenceBeforeReady).toBe(0);
+  await Bun.sleep(60);
+  // Why it closes the socket isn't hearing from it.
+  sockets[0]!.send(JSON.stringify({ event: "close-with-reason", code: 4006, reason: "superseded" }));
+  const second = next(client, "event");
+  await client.connect();
+  sockets[1]!.send(await readyFrame());
+  await second;
+  expect(client.silenceBeforeReady).toBeGreaterThanOrEqual(55);
+  expect(client.silenceBeforeReady).toBeLessThan(5000);
+});
+
+test("a socket the app opened already is taken on, opening or open", async () => {
+  const url = `ws://localhost:${server.port}/gateway?token=tok`;
+  const opening = new WebSocket(url);
+  const first = gateway();
+  await first.connect({ socket: opening });
+  await until(() => received[0]?.length === 1);
+  expect(received[0]![0].type).toBe("identify");
+  expect(sockets).toHaveLength(1);
+  const ready = next(first, "event");
+  sockets[0]!.send(await readyFrame());
+  await ready;
+
+  const open = new WebSocket(url);
+  await new Promise((resolve) => (open.onopen = resolve));
+  const second = gateway();
+  await second.connect({ socket: open });
+  await until(() => received[1]?.length === 1);
+  expect(received[1]![0].type).toBe("identify");
+  expect(sockets).toHaveLength(2);
+  expect(second.connection).toBe(1);
+});
+
+test("one opened for another address, or closed, gives way to the client's own", async () => {
+  const other = new WebSocket(`ws://localhost:${server.port}/gateway?token=older`);
+  await new Promise((resolve) => (other.onopen = resolve));
+  const client = gateway();
+  await client.connect({ socket: other });
+  await until(() => received[1]?.length === 1);
+  expect(received[0]).toEqual([]);
+  expect(sockets[1]!.data.url.searchParams.get("token")).toBe("tok");
+  await until(() => other.readyState === WebSocket.CLOSED);
+
+  await client.connect({ socket: other });
+  await until(() => received[2]?.length === 1);
+  expect(client.connection).toBe(2);
 });
 
 test("close code 4000 stops it reconnecting", async () => {

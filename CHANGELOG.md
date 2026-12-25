@@ -81,6 +81,13 @@ yet.
   newest message by conversation ID, but for one without messages or whose
   newest is over 90 days old. `None` in a bot's READY and from a gateway before
   it.
+- **For JavaScript, what the gateway client lacked**:
+  - `client.gateway({ identifyDevice })` names the user's device in each
+    identify, which names the app too when the client has a `duvetClient`: the
+    gateway hands encryption's events only to connections that do.
+  - `silenceBeforeReady`, on a gateway client and a manager.
+  - `connect({ socket })` takes on a socket the page opened before the package
+    had loaded, so its handshake doesn't wait for the JavaScript.
 
 ### Fixed
 
@@ -94,6 +101,9 @@ yet.
   `FeedMessage.Malformed` now, which names the event, as Dart reports it on
   `errors` and the JavaScript package on `malformed`, and the socket goes on.
   `RawFrame` still has the frame as it came.
+- **`wantFreshSession` while a READY is on its way**, for JavaScript, keeps
+  asking until a session that started after it, as the BEAM's does: the READY
+  already on its way ended the wish.
 - **A socket the client closes ends within a second** on the BEAM, when the
   gateway doesn't answer its close (one gone quiet, whose heartbeats aren't
   answered either): it stayed open for 15 seconds beside the one that replaced
