@@ -128,6 +128,8 @@ await gateway.connect();
   which passes on only the voice updates that changed `voiceStates`.
 - Requests can't be aborted, only time out. `onProgress` reports only that the whole body
   went, because `fetch` doesn't report uploads.
+- The gateway's upgrade carries the token in its URL alone, as a browser's socket takes no
+  headers. The gateway reads it there first.
 - A refused gateway upgrade has no HTTP status (`httpStatus` is null): `WebSocket` hides it.
 
 ## Development

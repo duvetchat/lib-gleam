@@ -103,6 +103,9 @@ yet.
   `FeedMessage.Malformed` now, which names the event, as Dart reports it on
   `errors` and the JavaScript package on `malformed`, and the socket goes on.
   `RawFrame` still has the frame as it came.
+- **In a browser, the JavaScript package reaches the gateway**: it handed its
+  socket headers, which a browser refuses, so `connect` never opened one. The
+  token goes in the URL alone now, where the gateway looks for it first.
 - **`wantFreshSession` while a READY is on its way**, for JavaScript, keeps
   asking until a session that started after it, as the BEAM's does: the READY
   already on its way ended the wish.

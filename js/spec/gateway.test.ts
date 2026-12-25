@@ -15,7 +15,7 @@ import {
 
 const fixtures = join(import.meta.dir, "../../test/fixtures");
 
-type Data = { headers: Headers; url: URL };
+type Data = { url: URL };
 type Socket = Bun.ServerWebSocket<Data>;
 const sockets: Socket[] = [];
 const received: any[][] = [];
@@ -28,7 +28,7 @@ const server = Bun.serve<Data>({
     if (refuse) return new Response("no", { status: 401 });
     const url = new URL(request.url);
     if (url.pathname === "/api/auth/refresh") return Response.json({ token: "new", session_token: "ses2" });
-    if (srv.upgrade(request, { data: { headers: request.headers, url } })) return undefined;
+    if (srv.upgrade(request, { data: { url } })) return undefined;
     return new Response("not a socket", { status: 400 });
   },
   websocket: {
@@ -114,19 +114,16 @@ test("connecting authenticates and identifies", async () => {
 
   expect(states).toEqual(["connecting", "connected"]);
   expect(client.connection).toBe(1);
-  const { headers, url } = sockets[0]!.data;
-  expect(headers.get("authorization")).toBe("Bearer tok");
-  expect(headers.get("x-session-token")).toBe("ses");
-  expect(url.searchParams.get("token")).toBe("tok");
+  expect(sockets[0]!.data.url.searchParams.get("token")).toBe("tok");
   expect(received[0]![0]).toEqual({ type: "identify", data: { token: "tok", platform: "desktop" } });
 });
 
-test("a bot's upgrade carries its token as a bot's", async () => {
+test("a bot's upgrade carries its token", async () => {
   const bot = DuvetClient.bot("bot-token", { ws: `localhost:${server.port}`, secure: false });
   const client = bot.gateway();
   clients.push(client);
   await client.connect();
-  expect(sockets[0]!.data.headers.get("authorization")).toBe("Bot bot-token");
+  expect(sockets[0]!.data.url.searchParams.get("token")).toBe("bot-token");
 });
 
 test("READY arrives decoded, with the raw frame beside it", async () => {
