@@ -112,6 +112,11 @@ pub type GatewayReadyData {
     unread_convs: Option(List(String)),
     /// Each conversation's read position, by conversation ID.
     last_read_convs: Option(Dict(String, String)),
+    /// Each conversation's newest message, by conversation ID. One without
+    /// messages isn't in it, nor one whose newest message is over 90 days
+    /// old, so a conversation missing here may have messages all the same.
+    /// None in a bot's READY and from a gateway before it.
+    last_msg_convs: Option(Dict(String, String)),
     active_calls: Option(List(GatewayReadyActiveCall)),
     spaces: Option(List(space.GatewaySpace)),
     /// The STUN and TURN servers for voice and calls; none in a bot's READY.
@@ -131,6 +136,7 @@ pub fn ready_data_from_json(object: decoding.Object) -> GatewayReadyData {
     last_msg_rooms: decoding.optional_string_map(object, "last_msg_rooms"),
     unread_convs: decoding.optional_string_list(object, "unread_convs"),
     last_read_convs: decoding.optional_string_map(object, "last_read_convs"),
+    last_msg_convs: decoding.optional_string_map(object, "last_msg_convs"),
     active_calls: decoding.optional_objects(
       object,
       "active_calls",

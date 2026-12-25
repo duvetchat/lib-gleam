@@ -77,6 +77,10 @@ yet.
   notices of every conversation the user is in, each since they joined it,
   newest first (`GET /api/users/@me/calls`), as `DirectMessage`s with their
   `call`.
+- **READY's `last_msg_convs`**, on `ready.GatewayReadyData`: each conversation's
+  newest message by conversation ID, but for one without messages or whose
+  newest is over 90 days old. `None` in a bot's READY and from a gateway before
+  it.
 
 ### Fixed
 
