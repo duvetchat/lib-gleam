@@ -7,6 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/order
+import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
 import gleeunit
@@ -712,4 +713,91 @@ pub fn a_state_keeps_a_moderators_mute_and_deafen_test() {
   voice_states.space(states, deafened)
   let assert [now] = voice_states.participants_in(states, "r1")
   should.equal(#(now.server_muted, now.server_deafened), #(False, True))
+}
+
+fn space_create(space: String, room: String, user: String) -> String {
+  json.object([
+    #(
+      "space",
+      json.object([
+        #("id", json.string(space)),
+        #("name", json.string(space)),
+        #("owner_id", json.string("u1")),
+        #("created_at", json.string("2026-10-23T09:00:00Z")),
+        #("updated_at", json.string("2026-10-23T09:00:00Z")),
+      ]),
+    ),
+    #("rooms", json.object([#(room, voice_room(room, space))])),
+    #("roles_permissions", json.object([])),
+    #("owner_id", json.string("u1")),
+    #(
+      "voice_states",
+      json.array([user], fn(user) {
+        json.object([
+          #("room_id", json.string(room)),
+          #("user_id", json.string(user)),
+          #("version", json.int(1)),
+        ])
+      }),
+    ),
+  ])
+  |> json.to_string
+}
+
+fn voice_room(id: String, space: String) -> json.Json {
+  json.object([
+    #("id", json.string(id)),
+    #("space_id", json.string(space)),
+    #("name", json.string(id)),
+    #("type", json.int(2)),
+    #("position", json.int(0)),
+    #("created_at", json.string("2026-10-23T09:00:00Z")),
+    #("updated_at", json.string("2026-10-23T09:00:00Z")),
+  ])
+}
+
+pub fn a_space_deleted_or_left_takes_its_voice_and_no_others_test() {
+  let harness = controlled_gateway()
+  connect(harness)
+  fake_gateway.push(
+    harness.server,
+    "SPACE_CREATE",
+    space_create("s1", "r1", "maya"),
+  )
+  fake_gateway.push(
+    harness.server,
+    "SPACE_CREATE",
+    space_create("s2", "r2", "ana"),
+  )
+  // A room made since.
+  fake_gateway.push(
+    harness.server,
+    "ROOM_CREATE",
+    json.to_string(voice_room("r3", "s1")),
+  )
+  fake_gateway.push(
+    harness.server,
+    "VOICE_STATE_UPDATE",
+    "{\"room_id\":\"r3\",\"user_id\":\"leo\",\"joined\":true,\"version\":2}",
+  )
+  let _ =
+    await_participants(harness.controller, "r3", 5000, fn(people) {
+      people != []
+    })
+  should.equal(rooms_with_voice(harness), ["r1", "r2", "r3"])
+
+  // The gateway sends no leave for the people in its rooms.
+  fake_gateway.push(harness.server, "SPACE_DELETE", "{\"id\":\"s1\"}")
+  let _ =
+    await_participants(harness.controller, "r3", 5000, fn(people) {
+      people == []
+    })
+  should.equal(rooms_with_voice(harness), ["r2"])
+  close(harness)
+}
+
+fn rooms_with_voice(harness: Harness) -> List(String) {
+  voice_states.rooms(webrtc.voice_states(harness.controller))
+  |> dict.keys
+  |> list.sort(string.compare)
 }

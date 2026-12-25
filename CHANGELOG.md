@@ -98,6 +98,11 @@ yet.
   gateway doesn't answer its close (one gone quiet, whose heartbeats aren't
   answered either): it stayed open for 15 seconds beside the one that replaced
   it.
+- **A space deleted, or left**, takes its rooms' voice states with it: they
+  stayed until the next READY, as the gateway sends no update for the people in
+  them. `voice_states.forget_space` does it, and `voice_states.room_created`
+  tells it of a room made since the space's SPACE_CREATE; the
+  `WebRTCController` calls both.
 - **Idle and invisible**, the statuses the API takes and the gateway shows
   besides online and do not disturb: `user_status.idle` (3) and
   `user_status.invisible` (4), which `set_status` refused with an

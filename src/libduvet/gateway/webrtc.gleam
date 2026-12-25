@@ -96,7 +96,14 @@ fn handle(
     envelope.CallOngoingPayloadEvent(data) -> voice_states.ongoing(states, data)
     envelope.CallEndedPayloadEvent(data) ->
       voice_states.forget(states, data.conversation_id)
+    envelope.RoomCreateEvent(data) ->
+      case data.space_id {
+        Some(space_id) -> voice_states.room_created(states, data.id, space_id)
+        None -> Nil
+      }
     envelope.RoomDeletedEvent(data) -> voice_states.forget(states, data.id)
+    envelope.SpaceDeletedEvent(data) ->
+      voice_states.forget_space(states, data.id)
     _ -> Nil
   }
 }

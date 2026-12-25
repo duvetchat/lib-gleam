@@ -652,6 +652,8 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `space`
 - [x] `ongoing`
 - [x] `forget`
+- [x] `roomCreated`
+- [x] `forgetSpace`
 - [x] `apply`
 - [x] `onVoiceStateUpdate`
 - [x] `onVoiceJoined`
