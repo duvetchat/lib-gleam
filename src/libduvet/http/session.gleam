@@ -212,7 +212,13 @@ fn refresh_once(state: State) -> Result(transport.Response, error.DuvetError) {
     None -> session
   }
   let request =
-    transport.Request(method: "POST", url: url, headers: headers, body: [])
+    transport.Request(
+      method: "POST",
+      url: url,
+      headers: headers,
+      body: [],
+      timeout_ms: state.timeout_ms,
+    )
   send.send_within(state.transport, request, state.timeout_ms, None, None)
   |> result_map_error(error.from_send_error)
 }

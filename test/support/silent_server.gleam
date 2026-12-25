@@ -13,6 +13,10 @@ pub fn start(reading: Bool) -> Server
 @external(erlang, "duvet_silent_server", "start_slow")
 pub fn start_slow(body: String) -> Server
 
+/// [start_slow], answering [delay_ms] after it read the request.
+@external(erlang, "duvet_silent_server", "start_late")
+pub fn start_late(body: String, delay_ms: Int) -> Server
+
 @external(erlang, "duvet_silent_server", "port")
 pub fn port(server: Server) -> Int
 

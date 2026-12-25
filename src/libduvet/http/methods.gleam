@@ -29,6 +29,14 @@ import libduvet/model/space
 import libduvet/model/user
 import libduvet/model/user_status
 
+/// How long a storage transfer's start may wait for its answer: the API probes
+/// its buckets for 30 s at most before it answers.
+const transfer_started_ms = 60_000
+
+/// How long a bucket's deletion with its files may wait for its answer, which
+/// comes once each file is deleted, as long as their number takes.
+const files_deleted_ms = 86_400_000
+
 // ---------------------------------------------------------------------------
 // Auth (logging in and out is the client's, which keeps the tokens)
 // ---------------------------------------------------------------------------
@@ -560,16 +568,19 @@ pub fn update_space(
   }
 }
 
+/// The space's own uploads; with [bucket], only those in that bucket of the
+/// space's, by its ID (a space has no default storage: `"default"` is a 400).
 pub fn get_space_attachments(
   client: client.RestClient,
   space_id: String,
+  bucket bucket: Option(String),
 ) -> Result(List(attachment.Attachment), DuvetError) {
   request_list(
     client,
     "GET",
     "/api/spaces/" <> space_id <> "/attachments",
     "get space attachments",
-    client_default_meta(client),
+    client_default_meta(client) |> core.with_query(bucket_query(bucket)),
     attachment.from_json,
   )
 }
@@ -666,10 +677,18 @@ pub fn update_space_bucket(
   )
 }
 
+/// Deletes a bucket of the space's. One with files is a 409 (`bucket has
+/// files`, their count in `files`) unless [delete_files] deletes them with it,
+/// which takes Manage Space Attachments too, deletes the emojis and stickers
+/// made from them, and is answered once each file is deleted, as long as their
+/// number takes; it's a 409 while one of them is something's image (an avatar,
+/// a banner, an icon), `in_use` saying what. A bucket a storage transfer uses
+/// is a 409 either way.
 pub fn delete_space_bucket(
   client: client.RestClient,
   space_id: String,
   bucket_id: String,
+  delete_files delete_files: Bool,
 ) -> Result(Nil, DuvetError) {
   request_void(
     client,
@@ -677,7 +696,7 @@ pub fn delete_space_bucket(
     "/api/spaces/" <> space_id <> "/buckets/" <> bucket_id,
     "delete space bucket",
     core.NoBody,
-    client_default_meta(client),
+    bucket_deletion(client, delete_files),
   )
 }
 
@@ -706,6 +725,108 @@ pub fn deactivate_space_bucket(
     "POST",
     "/api/spaces/" <> space_id <> "/buckets/" <> bucket_id <> "/deactivate",
     "deactivate space bucket",
+    core.NoBody,
+    client_default_meta(client),
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Space storage transfers: a person's, with Manage Space Buckets. A space moves
+// files only between its buckets: a source or a target is a bucket's ID.
+// ---------------------------------------------------------------------------
+
+/// Starts moving the space's files from one of its buckets to another, which
+/// takes Manage Space Attachments too, as the originals are deleted. Answers
+/// the transfer, queued; its STORAGE_TRANSFER_UPDATEs reach the user who
+/// started it. One whose files don't fit in its target is an
+/// `error.NotEnoughRoom` refusal, and one while another runs a 409.
+pub fn create_space_transfer(
+  client: client.RestClient,
+  space_id: String,
+  data: rest.CreateTransferPayload,
+) -> Result(rest.StorageTransfer, DuvetError) {
+  request_model(
+    client,
+    "POST",
+    "/api/spaces/" <> space_id <> "/storage/transfers",
+    "create space transfer",
+    core.JsonBody(rest.create_transfer_payload_to_json(data)),
+    patient(client, transfer_started_ms),
+    rest.storage_transfer_from_json,
+  )
+}
+
+/// The space's latest 20 transfers, newest first.
+pub fn get_space_transfers(
+  client: client.RestClient,
+  space_id: String,
+) -> Result(List(rest.StorageTransfer), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/spaces/" <> space_id <> "/storage/transfers",
+    "get space transfers",
+    client_default_meta(client),
+    rest.storage_transfer_from_json,
+  )
+}
+
+pub fn get_space_transfer(
+  client: client.RestClient,
+  space_id: String,
+  transfer_id: String,
+) -> Result(rest.StorageTransfer, DuvetError) {
+  request_model(
+    client,
+    "GET",
+    "/api/spaces/" <> space_id <> "/storage/transfers/" <> transfer_id,
+    "get space transfer",
+    core.NoBody,
+    client_default_meta(client),
+    rest.storage_transfer_from_json,
+  )
+}
+
+/// A page of a transfer's files, as [get_my_transfer_files] pages one's.
+pub fn get_space_transfer_files(
+  client: client.RestClient,
+  space_id: String,
+  transfer_id: String,
+  status status: Option(Int),
+  after after: Option(String),
+  limit limit: Option(Int),
+) -> Result(List(rest.StorageTransferFile), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/spaces/"
+      <> space_id
+      <> "/storage/transfers/"
+      <> transfer_id
+      <> "/files",
+    "get space transfer files",
+    client_default_meta(client)
+      |> core.with_query(transfer_files_query(status, after, limit)),
+    rest.storage_transfer_file_from_json,
+  )
+}
+
+/// Stops a transfer after the file it's on; what moved stays in the target.
+/// One that ended is a 409.
+pub fn cancel_space_transfer(
+  client: client.RestClient,
+  space_id: String,
+  transfer_id: String,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "POST",
+    "/api/spaces/"
+      <> space_id
+      <> "/storage/transfers/"
+      <> transfer_id
+      <> "/cancel",
+    "cancel space transfer",
     core.NoBody,
     client_default_meta(client),
   )
@@ -2711,15 +2832,18 @@ pub fn get_my_storage_status(
   )
 }
 
+/// The user's files; with [bucket], only those in that storage: `"default"`,
+/// Duvet's, or one of the user's buckets, by its ID (anyone else's is a 404).
 pub fn get_my_attachments(
   client: client.RestClient,
+  bucket bucket: Option(String),
 ) -> Result(List(attachment.Attachment), DuvetError) {
   request_list(
     client,
     "GET",
     "/api/users/@me/attachments",
     "get attachments",
-    client_default_meta(client),
+    client_default_meta(client) |> core.with_query(bucket_query(bucket)),
     attachment.from_json,
   )
 }
@@ -2795,9 +2919,15 @@ pub fn update_my_bucket(
   )
 }
 
+/// Deletes one of the user's buckets. One with files is a 409 (`bucket has
+/// files`, their count in `files`) unless [delete_files] deletes them with it,
+/// which is answered once each file is deleted, as long as their number takes;
+/// it's a 409 while one of them is something's image (an avatar, a banner),
+/// `in_use` saying what. A bucket a storage transfer uses is a 409 either way.
 pub fn delete_my_bucket(
   client: client.RestClient,
   id: String,
+  delete_files delete_files: Bool,
 ) -> Result(Nil, DuvetError) {
   request_void(
     client,
@@ -2805,7 +2935,7 @@ pub fn delete_my_bucket(
     "/api/users/@me/buckets/" <> id,
     "delete bucket",
     core.NoBody,
-    client_default_meta(client),
+    bucket_deletion(client, delete_files),
   )
 }
 
@@ -2832,6 +2962,95 @@ pub fn deactivate_my_bucket(
     "POST",
     "/api/users/@me/buckets/" <> id <> "/deactivate",
     "deactivate bucket",
+    core.NoBody,
+    client_default_meta(client),
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Storage transfers (a bot gets 403 from them all)
+// ---------------------------------------------------------------------------
+
+/// Starts moving the user's files from one of their storages to another.
+/// Answers the transfer, queued; its STORAGE_TRANSFER_UPDATEs follow it. One
+/// whose files don't fit in its target is an `error.NotEnoughRoom` refusal,
+/// and one while another runs a 409.
+pub fn create_my_transfer(
+  client: client.RestClient,
+  data: rest.CreateTransferPayload,
+) -> Result(rest.StorageTransfer, DuvetError) {
+  request_model(
+    client,
+    "POST",
+    "/api/users/@me/storage/transfers",
+    "create transfer",
+    core.JsonBody(rest.create_transfer_payload_to_json(data)),
+    patient(client, transfer_started_ms),
+    rest.storage_transfer_from_json,
+  )
+}
+
+/// The user's latest 20 transfers, newest first.
+pub fn get_my_transfers(
+  client: client.RestClient,
+) -> Result(List(rest.StorageTransfer), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/users/@me/storage/transfers",
+    "get transfers",
+    client_default_meta(client),
+    rest.storage_transfer_from_json,
+  )
+}
+
+pub fn get_my_transfer(
+  client: client.RestClient,
+  id: String,
+) -> Result(rest.StorageTransfer, DuvetError) {
+  request_model(
+    client,
+    "GET",
+    "/api/users/@me/storage/transfers/" <> id,
+    "get transfer",
+    core.NoBody,
+    client_default_meta(client),
+    rest.storage_transfer_from_json,
+  )
+}
+
+/// A page of a transfer's files, by attachment ID: [limit] of them (1 to 1000,
+/// 100 without it) after [after], the last one's ID for the next page, and only
+/// those in [status] (a `storage_transfer_file_status` value) when it's given.
+pub fn get_my_transfer_files(
+  client: client.RestClient,
+  id: String,
+  status status: Option(Int),
+  after after: Option(String),
+  limit limit: Option(Int),
+) -> Result(List(rest.StorageTransferFile), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/users/@me/storage/transfers/" <> id <> "/files",
+    "get transfer files",
+    client_default_meta(client)
+      |> core.with_query(transfer_files_query(status, after, limit)),
+    rest.storage_transfer_file_from_json,
+  )
+}
+
+/// Stops a transfer after the file it's on; what moved stays in the target.
+/// One that ended is a 409.
+pub fn cancel_my_transfer(
+  client: client.RestClient,
+  id: String,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "POST",
+    "/api/users/@me/storage/transfers/" <> id <> "/cancel",
+    "cancel transfer",
     core.NoBody,
     client_default_meta(client),
   )
@@ -3386,6 +3605,52 @@ pub fn remove_bot_from_space(
 
 fn client_default_meta(client: client.RestClient) -> core.Meta(a) {
   client.default_meta(client)
+}
+
+/// The defaults for a request the API answers late, [timeout_ms] at least.
+fn patient(client: client.RestClient, timeout_ms: Int) -> core.Meta(a) {
+  let meta = client_default_meta(client)
+  core.with_timeout(meta, int.max(meta.timeout, timeout_ms))
+}
+
+fn bucket_deletion(
+  client: client.RestClient,
+  delete_files: Bool,
+) -> core.Meta(a) {
+  case delete_files {
+    True ->
+      patient(client, files_deleted_ms)
+      |> core.with_query([#("delete_files", "true")])
+    False -> client_default_meta(client)
+  }
+}
+
+fn bucket_query(bucket: Option(String)) -> List(#(String, String)) {
+  case bucket {
+    Some(bucket) -> [#("bucket", bucket)]
+    None -> []
+  }
+}
+
+fn transfer_files_query(
+  status: Option(Int),
+  after: Option(String),
+  limit: Option(Int),
+) -> List(#(String, String)) {
+  list.flatten([
+    case status {
+      Some(status) -> [#("status", int.to_string(status))]
+      None -> []
+    },
+    case after {
+      Some(after) -> [#("after", after)]
+      None -> []
+    },
+    case limit {
+      Some(limit) -> [#("limit", int.to_string(limit))]
+      None -> []
+    },
+  ])
 }
 
 fn without_renewal(client: client.RestClient) -> core.Meta(a) {

@@ -13,13 +13,18 @@ fn read(name: String, variant: String) -> BitArray
 pub fn load(name: String, variant: String) -> decoding.Object {
   case
     json.parse(
-      from: bit_array_to_string(read(name, variant)),
+      from: text(name, variant),
       using: decode.dict(decode.string, decode.dynamic),
     )
   {
     Ok(object) -> object
     Error(_) -> panic as "a fixture is not JSON"
   }
+}
+
+/// The fixture for [name] and [variant], as the server's answer.
+pub fn text(name: String, variant: String) -> String {
+  bit_array_to_string(read(name, variant))
 }
 
 /// An environment variable, or "" when it isn't set.
