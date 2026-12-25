@@ -94,6 +94,10 @@ yet.
   `FeedMessage.Malformed` now, which names the event, as Dart reports it on
   `errors` and the JavaScript package on `malformed`, and the socket goes on.
   `RawFrame` still has the frame as it came.
+- **A socket the client closes ends within a second** on the BEAM, when the
+  gateway doesn't answer its close (one gone quiet, whose heartbeats aren't
+  answered either): it stayed open for 15 seconds beside the one that replaced
+  it.
 - **Idle and invisible**, the statuses the API takes and the gateway shows
   besides online and do not disturb: `user_status.idle` (3) and
   `user_status.invisible` (4), which `set_status` refused with an
