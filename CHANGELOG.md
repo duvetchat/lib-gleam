@@ -63,6 +63,13 @@ What duvet_client has at 4.0.0.
     answers once each file is deleted, and they wait for it as long as that
     takes.
 
+### Fixed
+
+- **A message's embeds sent with files** (4.0.0): `send_message` with `files`
+  sent a multipart form that left its `embeds` out, so the message was posted
+  without them, and nothing failed. Each embed goes in an `embeds` field of the
+  form, as JSON, the way the API binds a form's embeds.
+
 ## 3.3.0 – 2026-12-13
 
 The first version since 1.1.0 on Hex: 3.2.0 was never published on its own, so

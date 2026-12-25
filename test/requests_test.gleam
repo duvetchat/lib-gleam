@@ -375,6 +375,37 @@ pub fn send_message_with_files_sends_a_multipart_form_test() {
   should.be_false(string.contains(body, "name=\"reference\""))
 }
 
+pub fn a_message_with_files_carries_its_embeds_one_a_field_test() {
+  let #(api, mock) =
+    api_with(fn(_) { Ok(mock_transport.json_response(message_json())) })
+  let embed = fn(key, value) { embed.from_json(object([#(key, ds(value))])) }
+  let _ =
+    methods.send_message(
+      api,
+      "r1",
+      "look",
+      methods.SendMessageOptions(
+        ..methods.send_message_options(),
+        files: [file("cat.png", small_bytes())],
+        embeds: [
+          embed("title", "a title"),
+          embed("description", "the second"),
+        ],
+      ),
+    )
+  let assert [request] = mock_transport.sent(mock)
+  let assert [_, after_first] =
+    string.split(
+      mock_transport.body_text(request),
+      "name=\"embeds\"\r\n\r\n{\"title\":\"a title\"}\r\n",
+    )
+  should.be_true(string.contains(
+    after_first,
+    "name=\"embeds\"\r\n\r\n{\"description\":\"the second\"}\r\n",
+  ))
+  should.be_true(string.contains(after_first, "filename=\"cat.png\""))
+}
+
 pub fn a_reply_that_does_not_mention_its_author_test() {
   let #(api, mock) =
     api_with(fn(request) {

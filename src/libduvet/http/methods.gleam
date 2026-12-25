@@ -1185,9 +1185,10 @@ pub fn send_message_options() -> SendMessageOptions(a) {
   )
 }
 
-/// Sends a message to the room. With files, it goes as a multipart form, which
-/// carries no embeds. Its sticker is a Space's (`sticker_attachment_id`) or a
-/// default one (`default_sticker_id`), one at most.
+/// Sends a message to the room. With files, it goes as a multipart form, each
+/// of its embeds in an `embeds` field as JSON. Its sticker is a Space's
+/// (`sticker_attachment_id`) or a default one (`default_sticker_id`), one at
+/// most.
 pub fn send_message(
   client: client.RestClient,
   room_id: String,
@@ -3860,7 +3861,13 @@ fn request_message(
   let body = case options.files {
     [] -> json_body(message_document(content, options))
     files ->
-      core.MultipartBody(fields: message_form(content, options), files: files)
+      core.FormBody(
+        fields: message_form(content, options),
+        values: list.map(options.embeds, fn(embed) {
+          #("embeds", json.to_string(embed.to_json(embed)))
+        }),
+        files: files,
+      )
   }
   request_model(client, "POST", path, "send message", body, meta, read)
 }
