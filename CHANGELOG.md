@@ -90,6 +90,9 @@ yet.
   - `silenceBeforeReady`, on a gateway client and a manager.
   - `connect({ socket })` takes on a socket the page opened before the package
     had loaded, so its handshake doesn't wait for the JavaScript.
+- **The JavaScript package in a browser**, a desktop app's webview included,
+  checked in Chromium and WebKit: `filePart` makes a form's part of a `File` or
+  a `Blob`, and `onProgress` follows an upload as it goes there.
 
 ### Fixed
 
@@ -103,6 +106,16 @@ yet.
   `FeedMessage.Malformed` now, which names the event, as Dart reports it on
   `errors` and the JavaScript package on `malformed`, and the socket goes on.
   `RawFrame` still has the frame as it came.
+- **In a browser, the JavaScript package reaches the gateway**: it handed its
+  socket headers, which a browser refuses, so `connect` never opened one. The
+  token goes in the URL alone now, where the gateway looks for it first.
+- **In a browser, an answer reads in any WebKit**: before Safari 27 (and the
+  webview of a macOS before 27) every call failed, as its streams can't be
+  iterated.
+- **An upload in JavaScript isn't cut while it goes on**: one that took longer
+  than the client's timeout was given up halfway. In a browser its progress
+  counts, and under Bun and Node it gets the time it takes at 128 KB a second
+  besides.
 - **`wantFreshSession` while a READY is on its way**, for JavaScript, keeps
   asking until a session that started after it, as the BEAM's does: the READY
   already on its way ended the wish.

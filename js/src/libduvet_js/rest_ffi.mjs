@@ -20,35 +20,46 @@ function joined(parts) {
   return out;
 }
 
-// One exchange. As on the BEAM, the timeout is idle time: each chunk of the
-// answer restarts it.
+// An answer's bytes, each chunk as it comes. Not `for await`: WebKit iterates
+// a stream since Safari 27 alone, and a macOS app has the system's.
+async function received(response, onChunk) {
+  const chunks = [];
+  const reader = response.body?.getReader();
+  for (let read = await reader?.read(); read && !read.done; read = await reader.read()) {
+    chunks.push(read.value);
+    onChunk(read.value);
+  }
+  return new BitArray(joined(chunks));
+}
+
+// One exchange. As on the BEAM, the timeout is idle time: what goes up, where
+// that's known, and each chunk of the answer restart it.
 export async function exchange(method, url, headers, pieces, timeoutMs, onProgress) {
   const body = joined([...pieces].map((piece) => piece.rawBuffer));
+  const progress = onProgress instanceof Some ? onProgress[0] : () => {};
+  if (body.length > 0 && typeof XMLHttpRequest === "function") {
+    return uploaded(method, url, headers, body, timeoutMs, progress);
+  }
   const abort = new AbortController();
   let timer;
-  const restart = () => {
+  const restart = (ms) => {
     clearTimeout(timer);
-    timer = setTimeout(() => abort.abort(), timeoutMs);
+    timer = setTimeout(() => abort.abort(), ms);
   };
   try {
-    restart();
+    // fetch says only that the whole body went, so an upload gets the time it
+    // takes at 128 KB a second too.
+    restart(timeoutMs + body.length / 128);
     const response = await fetch(url, {
       method,
       headers: [...headers].map(([name, value]) => [name, value]),
       body: body.length > 0 ? body : undefined,
       signal: abort.signal,
     });
-    // shortcut: fetch doesn't report upload progress, so this only says the whole body went; upgrade if fetch gains it.
-    if (onProgress instanceof Some && body.length > 0) onProgress[0](body.length, body.length);
-    const chunks = [];
-    if (response.body) {
-      for await (const chunk of response.body) {
-        restart();
-        chunks.push(chunk);
-      }
-    }
-    const answer = toList([...response.headers.entries()]);
-    return new Ok(new Response(response.status, answer, new BitArray(joined(chunks))));
+    if (body.length > 0) progress(body.length, body.length);
+    restart(timeoutMs);
+    const bytes = await received(response, () => restart(timeoutMs));
+    return new Ok(new Response(response.status, toList([...response.headers.entries()]), bytes));
   } catch (cause) {
     if (abort.signal.aborted) {
       return new GleamError(new TimedOut(method, new URL(url).pathname, timeoutMs));
@@ -57,6 +68,49 @@ export async function exchange(method, url, headers, pieces, timeoutMs, onProgre
   } finally {
     clearTimeout(timer);
   }
+}
+
+// An exchange with a body in a browser, whose XMLHttpRequest says how much of
+// it went up.
+function uploaded(method, url, headers, body, timeoutMs, progress) {
+  const request = new XMLHttpRequest();
+  let timer;
+  return new Promise((resolve) => {
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        resolve(new GleamError(new TimedOut(method, new URL(url).pathname, timeoutMs)));
+        request.abort();
+      }, timeoutMs);
+    };
+    let sent = 0;
+    const wentUp = ({ loaded }) => {
+      restart();
+      if (loaded > sent) progress((sent = loaded), body.length);
+    };
+    request.upload.onprogress = wentUp;
+    request.upload.onload = wentUp;
+    request.onprogress = restart;
+    request.onerror = () => resolve(new GleamError(new Network("the request failed")));
+    request.onload = () => {
+      const lines = request.getAllResponseHeaders().split("\r\n").filter((line) => line !== "");
+      const answer = lines.map((line) => {
+        const colon = line.indexOf(":");
+        return [line.slice(0, colon), line.slice(colon + 1).trim()];
+      });
+      resolve(new Ok(new Response(request.status, toList(answer), new BitArray(new Uint8Array(request.response)))));
+    };
+    request.open(method, url);
+    request.responseType = "arraybuffer";
+    for (const [name, value] of headers) {
+      // The browser says the body's length itself, and warns about anyone else's.
+      if (name.toLowerCase() !== "content-length") request.setRequestHeader(name, value);
+    }
+    restart();
+    request.send(body);
+  })
+    .catch((cause) => new GleamError(new Network(cause instanceof Error ? cause.message : String(cause))))
+    .finally(() => clearTimeout(timer));
 }
 
 // A signed URL's file, with none of the app's headers: as on the BEAM, the
@@ -74,18 +128,13 @@ export async function download(url, timeoutMs, onReceive) {
     const response = await fetch(url, { method: "GET", signal: abort.signal });
     const said = Number.parseInt(response.headers.get("content-length") ?? "", 10);
     const length = Number.isNaN(said) ? -1 : said;
-    const chunks = [];
-    let received = 0;
-    if (response.body) {
-      for await (const chunk of response.body) {
-        restart();
-        chunks.push(chunk);
-        received += chunk.length;
-        if (onReceive instanceof Some) onReceive[0](received, length);
-      }
-    }
-    const answer = toList([...response.headers.entries()]);
-    return new Ok(new Response(response.status, answer, new BitArray(joined(chunks))));
+    let total = 0;
+    const bytes = await received(response, (chunk) => {
+      restart();
+      total += chunk.length;
+      if (onReceive instanceof Some) onReceive[0](total, length);
+    });
+    return new Ok(new Response(response.status, toList([...response.headers.entries()]), bytes));
   } catch (cause) {
     if (abort.signal.aborted) {
       return new GleamError(new TimedOut("GET", new URL(url).pathname, timeoutMs));

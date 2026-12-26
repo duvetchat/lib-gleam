@@ -5,7 +5,8 @@
     "declaration": true,
     "stripInternal": true,
     "rootDir": "ts",
-    "outDir": "dist"
+    "outDir": "dist",
+    "types": []
   },
   "include": ["ts"]
 }
