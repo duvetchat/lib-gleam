@@ -35,6 +35,8 @@ pub type ConversationUser {
     /// are.
     status_text: Option(String),
     status_emoji: Option(String),
+    /// How their `@mention` looks, as `GatewayUser`'s `mention_style` is.
+    mention_style: Option(user.MentionStyle),
   )
 }
 
@@ -57,6 +59,7 @@ pub fn conversation_user_from_json(
     deleted_at: decoding.optional_time(object, "deleted_at"),
     status_text: decoding.optional_string(object, "status_text"),
     status_emoji: decoding.optional_string(object, "status_emoji"),
+    mention_style: user.mention_style_of(object),
   )
 }
 

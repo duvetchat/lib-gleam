@@ -29,6 +29,9 @@ What duvet_client has at 4.1.0. What's marked (4.0.0) it had at 4.0.0.
 - Two variants join `GatewayEventPayload`, `FavouriteAddedEvent` and
   `FavouriteRemovedEvent` (see "Added"): a `case` over it without a catch-all
   has to handle them, and they no longer come as `UnknownEvent`s.
+- `update_user` takes `mention_style` and `clear_mention_style`, and
+  `mention_style` joins the records of a user (see "Added"): code that
+  constructs them changes.
 - `transport.Request` has `timeout_ms`, the longest the exchange may go without
   progress, which its answer may take once its body went. A transport of your
   own that gives up by itself has to wait that long, as some requests outwait
@@ -102,6 +105,15 @@ What duvet_client has at 4.1.0. What's marked (4.0.0) it had at 4.0.0.
     (`FavouriteRemovedEvent`, its `kind` and `target`) go to every session of
     the user. Neither comes when a favourite's emoji or sticker is renamed or
     deleted.
+- **How a user's mention looks**: `mention_style` on `GatewayUser`, READY's own
+  among them, `ConversationUser`, `UserMeResult`, `UserUpdateEvent` and
+  `ConversationMemberAddEvent` is a `user.MentionStyle`, its `colors` (one, or
+  a gradient's stops, each `#rrggbb`) and the `emoji` patterned over them, or
+  `None` for the client's own look, and from an API or a gateway from before
+  it. `update_user(mention_style:)` sets it whole and `clear_mention_style`
+  clears it; `multipart.max_mention_colors` is how many colors it takes.
+- **For JavaScript, a `clear…` left out clears nothing**: `updateUser`,
+  `updateRoom` and `updateRole` can stop at the last argument they need.
 - **For JavaScript, what the gateway client lacked**:
   - Voice and call signalling: `WebRTCController`, on a gateway client or a
     manager, with every message of `gateway/webrtc`, and `VoiceStates`.

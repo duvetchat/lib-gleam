@@ -2624,6 +2624,12 @@ pub fn me(client: client.RestClient) -> Result(user.UserMeResult, DuvetError) {
 /// Unicode emoji, which it keeps fully qualified, or the ID of a custom emoji
 /// of a space the user is in. Anything else is a 400. An API from before
 /// custom statuses ignores both.
+///
+/// [mention_style] is how the user's `@mention` looks, sent whole, and
+/// [clear_mention_style] sends null, for each client's own look. The API takes
+/// 1 to `multipart.max_mention_colors` colors, each `#rrggbb`, and an emoji as
+/// [status_emoji] is, or none; anything else is a 400. An API from before
+/// mention styles ignores it.
 pub fn update_user(
   client: client.RestClient,
   username username: Option(String),
@@ -2636,6 +2642,8 @@ pub fn update_user(
   bio bio: Option(String),
   status_text status_text: Option(String),
   status_emoji status_emoji: Option(String),
+  mention_style mention_style: Option(user.MentionStyle),
+  clear_mention_style clear_mention_style: Bool,
 ) -> Result(user.UserMeResult, DuvetError) {
   let body =
     json_body(
@@ -2659,6 +2667,13 @@ pub fn update_user(
         optional_json_entry("bio", bio, json.string),
         optional_json_entry("status_text", status_text, json.string),
         optional_json_entry("status_emoji", status_emoji, json.string),
+        case mention_style, clear_mention_style {
+          Some(style), _ -> [
+            #("mention_style", user.mention_style_to_json(style)),
+          ]
+          None, True -> [#("mention_style", json.null())]
+          None, False -> []
+        },
       ]),
     )
   request_model(

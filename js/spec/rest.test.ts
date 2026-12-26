@@ -184,6 +184,32 @@ test("a favourite goes by its kind and its target, whatever the target has in it
   expect(seen[1]!.body).toHaveLength(0);
 });
 
+test("a mention's style goes whole, and one left out stays", async () => {
+  const me = await fixture("user_me.full");
+  answer = () => Response.json(me);
+  const client = new DuvetClient({ ...options, token: "t" });
+  const update = (...rest: [style?: { colors: string[]; emoji?: string }, clear?: boolean]) =>
+    client.updateUser(null, null, false, null, false, null, false, null, null, null, ...rest);
+
+  expect((await update({ colors: ["#7c5cff", "#ff5c8a"], emoji: "🚀" })).mentionStyle).toEqual({
+    colors: ["s-string"],
+    emoji: "s-string",
+  });
+  await update({ colors: ["#7c5cff"] });
+  await update(undefined, true);
+  // A call from before mention styles says neither.
+  await client.updateUser(null, null, false, null, false, null, false, "Hi");
+  expect(seen.map((entry) => JSON.parse(textOf(entry)))).toEqual([
+    { mention_style: { colors: ["#7c5cff", "#ff5c8a"], emoji: "🚀" } },
+    { mention_style: { colors: ["#7c5cff"], emoji: null } },
+    { mention_style: null },
+    { bio: "Hi" },
+  ]);
+
+  answer = async () => Response.json(await fixture("user_me.nulls"));
+  expect((await client.me()).mentionStyle).toBeNull();
+});
+
 test("a transfer waits past the client's timeout, and one that doesn't fit says how much is missing", async () => {
   const transfer = await fixture("storage_transfer_update_event.full");
   answer = async () => {

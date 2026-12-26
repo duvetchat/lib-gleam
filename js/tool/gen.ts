@@ -587,6 +587,8 @@ function parameterNames(source: string): Map<string, string[]> {
 }
 
 const isClient = (t: GleamType | undefined) => t !== undefined && named(t, "libduvet/http/client", "RestClient");
+/** Whether to clear a field, which one left out doesn't, as in Dart. */
+const isClear = (p: Parameter) => p.label?.startsWith("clear_") === true && named(p.type, "gleam", "Bool");
 const isOptions = (t: GleamType) => named(t, "libduvet/http/methods", "SendMessageOptions");
 
 function emitMethods(className: string, module: string, names: Map<string, string[]>): string {
@@ -607,7 +609,7 @@ function emitMethods(className: string, module: string, names: Map<string, strin
         .filter(({ p }) => !hasSubject(p.type))
         .reverse()
         .map(({ p, i }) => {
-          const leaveOut = trailing && (isOption(p.type) || isList(p.type) || isOptions(p.type));
+          const leaveOut = trailing && (isOption(p.type) || isList(p.type) || isOptions(p.type) || isClear(p));
           if (!leaveOut) trailing = false;
           return `${paramNames[i]}${leaveOut ? "?" : ""}: ${tsType(p.type, "in")}`;
         })
@@ -615,7 +617,9 @@ function emitMethods(className: string, module: string, names: Map<string, strin
       const args = parameters.map((p, i) =>
         hasSubject(p.type)
           ? "new None()"
-          : encodeExpr(p.type, isOptions(p.type) ? `(${paramNames[i]} ?? {})` : paramNames[i]!),
+          : isClear(p)
+            ? `${paramNames[i]} ?? false`
+            : encodeExpr(p.type, isOptions(p.type) ? `(${paramNames[i]} ?? {})` : paramNames[i]!),
       );
       const call = `${m}.${name}(${["this.$handle", ...args].join(", ")})`;
       const out = f.return;

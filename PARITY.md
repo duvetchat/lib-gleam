@@ -46,6 +46,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `ForwardOrigin`
 - [x] `GatewayMessage`
 - [x] `Message`
+- [x] `MentionStyle`
 - [x] `GatewayUser`
 - [x] `GatewayVoiceState`
 - [x] `GatewayRoomOverwrite`

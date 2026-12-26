@@ -1,9 +1,10 @@
 //// The models of duvet_client 2.5 to 3.2: a custom status, a space's default
 //// notifications, bans and their events, subcommands, a reaction's emoji,
-//// voice moderation and its events.
+//// voice moderation and its events. And of 4.1, how a user's mention looks.
 
 import gleam/dict
 import gleam/dynamic
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleeunit/should
@@ -17,6 +18,7 @@ import libduvet/model/ready
 import libduvet/model/rest
 import libduvet/model/space
 import libduvet/model/user
+import support/api_client
 import support/events
 import support/fixtures
 
@@ -76,6 +78,60 @@ pub fn a_custom_status_its_text_and_emoji_or_none_test() {
       |> fixtures.without("status_emoji")
     should.equal(read(older), #(None, None))
   })
+}
+
+pub fn how_a_mention_looks_or_none_test() {
+  // A user as each answer and event carries one, READY's own among them, and
+  // CONVERSATION_MEMBER_ADD, which has it beside the member's name.
+  let reads = [
+    #("user", fn(object) { user.from_json(object).mention_style }),
+    #("user_me", fn(object) { user.user_me_from_json(object).mention_style }),
+    #("user_update_event", fn(object) {
+      event.user_update_from_json(object).mention_style
+    }),
+    #("space_member", fn(object) {
+      rest.space_member_with_user_from_json(object).user.mention_style
+    }),
+    #("friend", fn(object) {
+      let assert Some(u) = conversation.friend_from_json(object).user
+      u.mention_style
+    }),
+    #("conversation_member_row", fn(object) {
+      let assert Some(u) =
+        conversation.conversation_member_from_json(object).user
+      u.mention_style
+    }),
+    #("conversation_member_add_event", fn(object) {
+      event.conversation_member_add_from_json(object).mention_style
+    }),
+    #("ready_event", fn(object) {
+      ready.ready_data_from_json(object).user.mention_style
+    }),
+  ]
+  list.each(reads, fn(row) {
+    let #(name, read) = row
+    should.equal(#(name, read(fixtures.load(name, "full"))), #(
+      name,
+      Some(user.MentionStyle(colors: ["s-string"], emoji: Some("s-string"))),
+    ))
+    should.equal(#(name, read(fixtures.load(name, "nulls"))), #(name, None))
+  })
+  // An API from before mention styles leaves it out: none.
+  list.each(list.take(reads, 3), fn(row) {
+    let #(name, read) = row
+    let older = fixtures.load(name, "full") |> fixtures.without("mention_style")
+    should.equal(read(older), None)
+  })
+}
+
+pub fn a_mention_style_with_no_emoji_reads_and_goes_back_test() {
+  let text = "{\"colors\":[\"#ff0000\",\"#00ff00\"],\"emoji\":null}"
+  let plain = user.mention_style_from_json(api_client.parse(text))
+  should.equal(
+    plain,
+    user.MentionStyle(colors: ["#ff0000", "#00ff00"], emoji: None),
+  )
+  should.equal(json.to_string(user.mention_style_to_json(plain)), text)
 }
 
 pub fn a_spaces_default_notifications_only_mentions_without_them_test() {

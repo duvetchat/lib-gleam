@@ -294,6 +294,9 @@ pub type UserUpdateEvent {
     /// `status_emoji` are: none when there's none.
     status_text: Option(String),
     status_emoji: Option(String),
+    /// How their `@mention` looks now, as `GatewayUser`'s `mention_style` is:
+    /// none when they have no style.
+    mention_style: Option(user.MentionStyle),
   )
 }
 
@@ -309,6 +312,7 @@ pub fn user_update_from_json(object: decoding.Object) -> UserUpdateEvent {
     badges: decoding.optional_int(object, "badges"),
     status_text: decoding.optional_string(object, "status_text"),
     status_emoji: decoding.optional_string(object, "status_emoji"),
+    mention_style: user.mention_style_of(object),
   )
 }
 
@@ -929,6 +933,9 @@ pub type ConversationMemberAddEvent {
     banner: Option(String),
     status_id: Option(UserStatus),
     user: Option(user.GatewayUser),
+    /// How the added member's `@mention` looks, as `GatewayUser`'s
+    /// `mention_style` is.
+    mention_style: Option(user.MentionStyle),
     client_status: Option(ClientStatus),
   )
 }
@@ -948,6 +955,7 @@ pub fn conversation_member_add_from_json(
       |> option_map(user_status.from_int),
     user: decoding.optional_object(object, "user")
       |> option_map(user.from_json),
+    mention_style: user.mention_style_of(object),
     client_status: client_status.from_field(object, "client_status"),
   )
 }

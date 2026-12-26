@@ -1,5 +1,5 @@
 //// Push registration, notification levels and a space's default, a custom
-//// status, a subcommand's use, and the conversation calls that may no longer
+//// status, how a user's mention looks, a subcommand's use, and the conversation calls that may no longer
 //// send in the clear.
 
 import gleam/json
@@ -15,6 +15,7 @@ import libduvet/model/decoding
 import libduvet/model/notification_level
 import libduvet/model/notification_target
 import libduvet/model/rest
+import libduvet/model/user
 import support/api_client
 import support/fixtures
 import support/mock_transport
@@ -171,6 +172,8 @@ pub fn update_user_sends_the_custom_status_an_empty_one_clearing_it_test() {
       bio: None,
       status_text: text,
       status_emoji: emoji,
+      mention_style: None,
+      clear_mention_style: False,
     )
   }
   let assert Ok(me) = update(Some("Shipping"), Some("🚀"))
@@ -183,6 +186,39 @@ pub fn update_user_sends_the_custom_status_an_empty_one_clearing_it_test() {
     Some("Shipping"),
     Some("🚀"),
   ))
+}
+
+pub fn update_user_sends_the_mention_style_whole_and_null_clears_it_test() {
+  let #(api, mock) = api_client.answering(user_me_json())
+  let update = fn(style, clear) {
+    methods.update_user(
+      api,
+      username: None,
+      alias: None,
+      clear_alias: False,
+      avatar: None,
+      clear_avatar: False,
+      banner: None,
+      clear_banner: False,
+      bio: None,
+      status_text: None,
+      status_emoji: None,
+      mention_style: style,
+      clear_mention_style: clear,
+    )
+  }
+  let style =
+    user.MentionStyle(colors: ["#7c5cff", "#ff5c8a"], emoji: Some("🚀"))
+  let _ = update(Some(style), False)
+  let _ = update(Some(user.MentionStyle(..style, emoji: None)), True)
+  let _ = update(None, True)
+  let _ = update(None, False)
+  should.equal(list.map(mock_transport.sent(mock), mock_transport.body_text), [
+    "{\"mention_style\":{\"colors\":[\"#7c5cff\",\"#ff5c8a\"],\"emoji\":\"🚀\"}}",
+    "{\"mention_style\":{\"colors\":[\"#7c5cff\",\"#ff5c8a\"],\"emoji\":null}}",
+    "{\"mention_style\":null}",
+    "{}",
+  ])
 }
 
 pub fn a_subcommands_use_in_its_group_or_not_test() {

@@ -1959,6 +1959,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       bio: None,
       status_text: None,
       status_emoji: None,
+      mention_style: None,
+      clear_mention_style: False,
     )
   let _ =
     methods.update_user(
@@ -1973,6 +1975,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       bio: None,
       status_text: None,
       status_emoji: None,
+      mention_style: None,
+      clear_mention_style: False,
     )
   let _ =
     methods.update_user(
@@ -1987,6 +1991,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       bio: Some("Hi 👋"),
       status_text: None,
       status_emoji: None,
+      mention_style: None,
+      clear_mention_style: False,
     )
   let _ =
     methods.update_user(
@@ -2001,6 +2007,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       bio: Some(""),
       status_text: None,
       status_emoji: None,
+      mention_style: None,
+      clear_mention_style: False,
     )
   let _ =
     methods.update_user(
@@ -2015,6 +2023,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       bio: None,
       status_text: None,
       status_emoji: None,
+      mention_style: None,
+      clear_mention_style: False,
     )
   let _ =
     methods.update_user(
@@ -2029,6 +2039,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       bio: None,
       status_text: None,
       status_emoji: None,
+      mention_style: None,
+      clear_mention_style: False,
     )
   let _ =
     methods.update_user(
@@ -2043,6 +2055,8 @@ pub fn update_user_sends_only_what_is_given_test() {
       bio: None,
       status_text: None,
       status_emoji: None,
+      mention_style: None,
+      clear_mention_style: False,
     )
   let bodies =
     mock_transport.sent(mock)
