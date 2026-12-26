@@ -164,6 +164,26 @@ test("a forward names its message, and says where it came from", async () => {
   });
 });
 
+test("a favourite goes by its kind and its target, whatever the target has in it", async () => {
+  const favourite = await fixture("favourite.full");
+  answer = ({ method }) =>
+    method === "GET" ? Response.json([favourite]) : method === "PUT" ? Response.json(favourite, { status: 201 }) : new Response(null, { status: 204 });
+  const client = new DuvetClient({ ...options, token: "t" });
+
+  const [listed] = await client.getFavourites();
+  expect([listed!.kind, listed!.target]).toEqual([2, "s-string"]);
+  expect(listed!.createdAt).toBeInstanceOf(Date);
+  expect(listed!.emoji!.id).toBe(favourite.emoji.id);
+  expect((await client.addFavourite(0, "#️⃣")).sticker!.id).toBe(favourite.sticker.id);
+  expect(await client.removeFavourite(3, "ghost/wave")).toBeUndefined();
+  expect(seen.map(({ method, path }) => `${method} ${path}`)).toEqual([
+    "GET /api/users/@me/favourites",
+    "PUT /api/users/@me/favourites/0/%23%EF%B8%8F%E2%83%A3",
+    "DELETE /api/users/@me/favourites/3/ghost%2Fwave",
+  ]);
+  expect(seen[1]!.body).toHaveLength(0);
+});
+
 test("a transfer waits past the client's timeout, and one that doesn't fit says how much is missing", async () => {
   const transfer = await fixture("storage_transfer_update_event.full");
   answer = async () => {
@@ -329,6 +349,7 @@ test("the fixtures of what methods decode read, in every variant", async () => {
     ["space_commands", (c) => c.getSpaceCommands(crypto.randomUUID())],
     ["room", (c) => c.createRoom("s", "n", 0)],
     ["invite_info", (c) => c.getInvite("x")],
+    ["favourite", (c) => c.addFavourite(2, "x")],
   ];
   const present = new Set(readdirSync(fixtures));
   let decoded = 0;
@@ -346,5 +367,5 @@ test("the fixtures of what methods decode read, in every variant", async () => {
 
 test("every REST method is on the client", () => {
   const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(DuvetClient.prototype));
-  expect(methods.filter((name) => name !== "constructor")).toHaveLength(172);
+  expect(methods.filter((name) => name !== "constructor")).toHaveLength(175);
 });

@@ -14,6 +14,10 @@
   "badges": 2,
   "status_text": null,
   "status_emoji": null,
+  "mention_style": {
+    "colors": [],
+    "emoji": null
+  },
   "birthdate": null,
   "phone": null
 }

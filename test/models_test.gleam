@@ -760,6 +760,9 @@ pub fn events_table() -> List(#(String, String, List(String))) {
     #("SPACE_BAN_ADD", "space_ban", []),
     #("SPACE_BAN_REMOVE", "space_ban_remove_event", []),
     #("NOTIFICATION_SETTINGS_UPDATE", "notification_settings_update_event", []),
+    // The API's FavouriteAdd is Favourite.
+    #("FAVOURITE_ADD", "favourite", []),
+    #("FAVOURITE_REMOVE", "favourite_remove_event", []),
     #("SPACE_EMOJI_CREATE", "space_emoji", []),
     #("SPACE_EMOJI_UPDATE", "space_emoji", []),
     #("SPACE_EMOJI_DELETE", "space_emoji", []),
@@ -910,6 +913,8 @@ pub fn the_events_added_after_1_0_1_are_their_own_test() {
     #("SPACE_BAN_ADD", "space_ban"),
     #("SPACE_BAN_REMOVE", "space_ban_remove_event"),
     #("NOTIFICATION_SETTINGS_UPDATE", "notification_settings_update_event"),
+    #("FAVOURITE_ADD", "favourite"),
+    #("FAVOURITE_REMOVE", "favourite_remove_event"),
     #("VOICE_MOVE", "voice_move_event"),
     #("VOICE_VIDEO_REFUSED", "voice_video_refused_event"),
     #("STORAGE_TRANSFER_UPDATE", "storage_transfer_update_event"),

@@ -5,6 +5,7 @@ import libduvet/model/conversation
 import libduvet/model/decoding
 import libduvet/model/e2e
 import libduvet/model/event
+import libduvet/model/favourite
 import libduvet/model/message
 import libduvet/model/ready
 import libduvet/model/rest
@@ -66,6 +67,13 @@ pub type GatewayEventPayload {
   /// NOTIFICATION_SETTINGS_UPDATE: the user's notification level for a place
   /// changed, on every session of theirs.
   NotificationSettingsUpdatedEvent(data: event.NotificationSettingsUpdateEvent)
+  /// FAVOURITE_ADD: the user added a favourite, the last of their list, on
+  /// every session of theirs.
+  FavouriteAddedEvent(data: favourite.Favourite)
+  /// FAVOURITE_REMOVE: the user removed a favourite, on every session of
+  /// theirs. Neither event comes when its emoji or sticker is renamed or
+  /// deleted.
+  FavouriteRemovedEvent(data: event.FavouriteRemoveEvent)
   GuildMemberAddedEvent(data: event.GuildMemberAddEvent)
   GuildMemberRemovedEvent(data: event.GuildMemberRemoveEvent)
   SpaceEmojiCreatedEvent(data: space.SpaceEmoji)
@@ -269,6 +277,9 @@ fn parse_event(type_: String, data: decoding.Object) -> GatewayEventPayload {
       NotificationSettingsUpdatedEvent(
         event.notification_settings_update_from_json(data),
       )
+    "FAVOURITE_ADD" -> FavouriteAddedEvent(favourite.from_json(data))
+    "FAVOURITE_REMOVE" ->
+      FavouriteRemovedEvent(event.favourite_remove_from_json(data))
     "GUILD_MEMBER_ADD" ->
       GuildMemberAddedEvent(event.guild_member_add_from_json(data))
     "GUILD_MEMBER_REMOVE" ->

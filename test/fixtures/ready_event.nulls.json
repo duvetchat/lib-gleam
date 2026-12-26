@@ -9,6 +9,7 @@
     "bio": null,
     "status_text": null,
     "status_emoji": null,
+    "mention_style": null,
     "flags": 2,
     "badges": 2,
     "is_bot": false,

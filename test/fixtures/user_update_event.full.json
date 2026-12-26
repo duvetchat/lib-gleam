@@ -7,6 +7,12 @@
   "bio": "s-string",
   "status_text": "s-string",
   "status_emoji": "s-string",
+  "mention_style": {
+    "colors": [
+      "s-string"
+    ],
+    "emoji": "s-string"
+  },
   "flags": 2,
   "badges": 2
 }

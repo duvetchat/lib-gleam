@@ -7,8 +7,7 @@ version when the Dart package does.
 
 ## Unreleased
 
-What duvet_client has at 4.0.0, marked (4.0.0), and what it hasn't released
-yet.
+What duvet_client has at 4.1.0. What's marked (4.0.0) it had at 4.0.0.
 
 ### Breaking changes
 
@@ -27,6 +26,9 @@ yet.
   `delete_space_bucket` take `delete_files` (see "Added").
 - `Refusal` has `NotEnoughRoom` (see "Added"): a `case` over it without a
   default has to handle it.
+- Two variants join `GatewayEventPayload`, `FavouriteAddedEvent` and
+  `FavouriteRemovedEvent` (see "Added"): a `case` over it without a catch-all
+  has to handle them, and they no longer come as `UnknownEvent`s.
 - `transport.Request` has `timeout_ms`, the longest the exchange may go without
   progress, which its answer may take once its body went. A transport of your
   own that gives up by itself has to wait that long, as some requests outwait
@@ -81,6 +83,25 @@ yet.
   newest message by conversation ID, but for one without messages or whose
   newest is over 90 days old. `None` in a bot's READY and from a gateway before
   it.
+- **Favourite emojis and stickers**, which the user's account keeps. An API
+  from before them answers the three calls with a 404, and a bot gets a 403.
+  - `methods.get_favourites` (`GET /api/users/@me/favourites`) lists the
+    user's, in the order they added them, as `favourite.Favourite`s: `kind` (a
+    `favourite_kind`: `unicode_emoji`, `custom_emoji`, `sticker` for a space's
+    or `default_sticker`), `target`, which names it as its kind says,
+    `created_at`, and the custom `emoji` or the space's `sticker` as it is now,
+    `None` once it's deleted. A space's sticker is named by its own ID, not by
+    the `attachment_id` a message carries.
+  - `methods.add_favourite` and `methods.remove_favourite` (`PUT` and `DELETE
+    /api/users/@me/favourites/:kind/:target`) take a kind and a target. A user
+    has 200 emojis and 100 stickers at most, and one past either is a 400; an
+    emoji or a sticker that isn't there is a 404, and one of a space they
+    aren't in a 403. Adding one they have, or removing one they don't, changes
+    nothing.
+  - FAVOURITE_ADD (`FavouriteAddedEvent`, a `Favourite`) and FAVOURITE_REMOVE
+    (`FavouriteRemovedEvent`, its `kind` and `target`) go to every session of
+    the user. Neither comes when a favourite's emoji or sticker is renamed or
+    deleted.
 - **For JavaScript, what the gateway client lacked**:
   - Voice and call signalling: `WebRTCController`, on a gateway client or a
     manager, with every message of `gateway/webrtc`, and `VoiceStates`.

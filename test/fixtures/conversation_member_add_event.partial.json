@@ -3,5 +3,9 @@
   "user_id": "s-string",
   "member_id": "s-string",
   "username": "s-string",
+  "mention_style": {
+    "colors": [],
+    "emoji": null
+  },
   "status_id": 2
 }

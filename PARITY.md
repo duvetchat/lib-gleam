@@ -1,9 +1,9 @@
 # Parity with duvet-client
 
 Where `libduvet` stands against the Dart package in `../duvet-client`, which is
-the source of truth for behaviour. It stands at duvet_client 4.0.0, with what
-the Dart package hasn't released since, and carries the same version number as
-the Dart package does for the same features (see [CHANGELOG.md](CHANGELOG.md)). `tool/parity.sh` extracts every public Dart
+the source of truth for behaviour. It stands at duvet_client 4.1.0, and carries
+the same version number as the Dart package does for the same features (see
+[CHANGELOG.md](CHANGELOG.md)). `tool/parity.sh` extracts every public Dart
 type, endpoint and client method and checks that each one has a line here; run
 it with `--strict` to fail while anything is still unported, or with `--write`
 to add lines for new Dart symbols (ticked lines are kept).
@@ -28,6 +28,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `MessageReferenceType`
 - [x] `NotificationLevel`
 - [x] `NotificationTarget`
+- [x] `FavouriteKind`
 - [x] `EmbedMedia`
 - [x] `EmbedFooter`
 - [x] `EmbedAuthor`
@@ -61,6 +62,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `DefaultSticker`
 - [x] `DefaultStickerPack`
 - [x] `DefaultStickerManifest`
+- [x] `Favourite`
 - [x] `ConversationType`
 - [x] `ConversationUser`
 - [x] `ConversationMember`
@@ -105,6 +107,7 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `MemberRoleEvent`
 - [x] `SpaceMemberEvent`
 - [x] `NotificationSettingsUpdateEvent`
+- [x] `FavouriteRemoveEvent`
 - [x] `SpaceBanRemoveEvent`
 - [x] `GuildMemberAddEvent`
 - [x] `GuildMemberRemoveEvent`
@@ -161,6 +164,8 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `SpaceBanAddedEvent`
 - [x] `SpaceBanRemovedEvent`
 - [x] `NotificationSettingsUpdatedEvent`
+- [x] `FavouriteAddedEvent`
+- [x] `FavouriteRemovedEvent`
 - [x] `GuildMemberAddedEvent`
 - [x] `GuildMemberRemovedEvent`
 - [x] `SpaceEmojiCreatedEvent`
@@ -382,6 +387,9 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `getNotificationSettings`
 - [x] `setNotificationLevel`
 - [x] `clearNotificationLevel`
+- [x] `getFavourites`
+- [x] `addFavourite`
+- [x] `removeFavourite`
 - [x] `setPushRegistration`
 - [x] `deletePushRegistration`
 - [x] `uploadProfileImage`
@@ -589,6 +597,8 @@ the gateway, its manager, its events and voice under `src/libduvet/gateway/`.
 - [x] `onSpaceBanAdd`
 - [x] `onSpaceBanRemove`
 - [x] `onNotificationSettingsUpdate`
+- [x] `onFavouriteAdd`
+- [x] `onFavouriteRemove`
 - [x] `onRoleCreate`
 - [x] `onRoleUpdate`
 - [x] `onRoleDelete`

@@ -13,5 +13,6 @@
   "flags": 2,
   "badges": 2,
   "status_text": null,
-  "status_emoji": null
+  "status_emoji": null,
+  "mention_style": null
 }
