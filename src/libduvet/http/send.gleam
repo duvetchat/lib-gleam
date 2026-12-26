@@ -1,5 +1,6 @@
 import gleam/bit_array
 import gleam/erlang/process.{type Pid, type Subject}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/uri
@@ -38,10 +39,11 @@ type SupervisorMessage {
 /// Sends [request] and reads the whole answer, in a process of its own so that
 /// the connection can be dropped mid-flight.
 ///
-/// It fails with [TimedOut] when [timeout_ms] passes without progress, and
-/// with [Aborted] when [abort] receives first; either way the exchange's
-/// process is killed, which closes its connection. [on_progress] hears the
-/// bytes sent so far and their total.
+/// It fails with [TimedOut] when [timeout_ms] passes without progress (the
+/// request's own `timeout_ms` when longer, from the last of its body to the
+/// start of the answer), and with [Aborted] when [abort] receives first; either
+/// way the exchange's process is killed, which closes its connection.
+/// [on_progress] hears the bytes sent so far and their total.
 pub fn send_within(
   transport transport: transport.Transport,
   request request: transport.Request,
@@ -101,12 +103,14 @@ pub fn send_receiving(
     None -> selector
   }
 
-  let timer = process.send_after(tick_subject, timeout_ms, Nil)
+  let wait = wait_after(0, total, request, timeout_ms)
+  let timer = process.send_after(tick_subject, wait, Nil)
   supervise(
     child,
     selector,
     tick_subject,
     timer,
+    wait,
     request,
     timeout_ms,
     total,
@@ -115,11 +119,26 @@ pub fn send_receiving(
   )
 }
 
+/// How long to wait for the next progress once [sent] of the body's [total]
+/// bytes went.
+fn wait_after(
+  sent: Int,
+  total: Int,
+  request: transport.Request,
+  timeout_ms: Int,
+) -> Int {
+  case sent >= total {
+    True -> int.max(timeout_ms, request.timeout_ms)
+    False -> timeout_ms
+  }
+}
+
 fn supervise(
   child: Pid,
   selector: process.Selector(SupervisorMessage),
   tick_subject: Subject(Nil),
   timer: process.Timer,
+  wait: Int,
   request: transport.Request,
   timeout_ms: Int,
   total: Int,
@@ -133,12 +152,14 @@ fn supervise(
         Some(callback) -> callback(sent, total)
         None -> Nil
       }
-      let timer = process.send_after(tick_subject, timeout_ms, Nil)
+      let wait = wait_after(sent, total, request, timeout_ms)
+      let timer = process.send_after(tick_subject, wait, Nil)
       supervise(
         child,
         selector,
         tick_subject,
         timer,
+        wait,
         request,
         timeout_ms,
         total,
@@ -158,6 +179,7 @@ fn supervise(
         selector,
         tick_subject,
         timer,
+        timeout_ms,
         request,
         timeout_ms,
         total,
@@ -175,7 +197,7 @@ fn supervise(
       Error(TimedOut(
         method: request.method,
         path: path_of(request.url),
-        timeout_ms: timeout_ms,
+        timeout_ms: wait,
       ))
     }
     Finished(Error(transport.Network(reason))) -> {
@@ -187,7 +209,7 @@ fn supervise(
       Error(TimedOut(
         method: request.method,
         path: path_of(request.url),
-        timeout_ms: timeout_ms,
+        timeout_ms: wait,
       ))
     }
     AbortedByCaller -> {

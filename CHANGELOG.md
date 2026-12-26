@@ -27,10 +27,10 @@ yet.
   `delete_space_bucket` take `delete_files` (see "Added").
 - `Refusal` has `NotEnoughRoom` (see "Added"): a `case` over it without a
   default has to handle it.
-- `transport.Request` has `timeout_ms`, how long the exchange may go without
-  progress. A transport of your own that gives up by itself has to wait that
-  long, as some requests outwait the client's timeout; `transport.hackney`
-  does.
+- `transport.Request` has `timeout_ms`, the longest the exchange may go without
+  progress, which its answer may take once its body went. A transport of your
+  own that gives up by itself has to wait that long, as some requests outwait
+  the client's timeout; `transport.hackney` does.
 
 ### Added
 
@@ -112,6 +112,22 @@ yet.
 - **In a browser, an answer reads in any WebKit**: before Safari 27 (and the
   webview of a macOS before 27) every call failed, as its streams can't be
   iterated.
+- **The routes the API answers slowly** are waited for as long as the desktop
+  waits for them. They failed after the client's timeout with a
+  `RequestTimeout`, while the API went on and did what was asked.
+  - A minute: a bucket created or updated, a file deleted, an email sent
+    (`methods.sign_in`, `forgot_password`, `send_verification_email`,
+    `send_reset_password_email`, `send_change_email`), and each part of an
+    encrypted file read back (`e2e.signed_file`).
+  - Two and a half: `methods.delete_account`. As long as it takes (a day):
+    `methods.delete_all_my_attachments` and `delete_all_space_attachments`.
+  - An upload, once it's all sent: a minute a file, and 2 s more per 256 KiB.
+    While it's being sent, the client's timeout still ends one that stalls.
+  - `bot.next_interaction`: a minute. The API holds it 20 seconds, the client's
+    usual timeout, so one that found nothing failed instead of answering `None`.
+
+  A longer timeout of the client's still applies to all of them, and one
+  aborted ends at once.
 - **An upload in JavaScript isn't cut while it goes on**: one that took longer
   than the client's timeout was given up halfway. In a browser its progress
   counts, and under Bun and Node it gets the time it takes at 128 KB a second

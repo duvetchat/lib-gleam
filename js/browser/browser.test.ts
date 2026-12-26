@@ -248,7 +248,10 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]] as con
 
     test("an upload still going up isn't taken for one that hangs, and one that hangs is", async () => {
       const message = await fixture("message_response.full");
-      answer = () => Response.json(message);
+      answer = async ({ path }) => {
+        if (path.includes("/late/")) await Bun.sleep(1500);
+        return Response.json(message);
+      };
       const page = await open();
       const { port } = slowLine.address() as AddressInfo;
       const got = await page.evaluate(async ([slow, host]) => {
@@ -261,13 +264,17 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]] as con
           files: [{ field: "files", bytes, filename: "big.bin" }],
         });
         const took = performance.now() - began;
-        const hung = await new DuvetClient({ ...options, timeoutMs: 500, api: host })
-          .updateMessage("hangs", "text", "room-1")
-          .catch((cause) => cause);
-        return { sent: sent.id, took, hung: hung instanceof DuvetError && hung.detail.tag };
+        const hasty = new DuvetClient({ ...options, timeoutMs: 500, api: host });
+        // The API stores a file before it answers.
+        const stored = await hasty.sendMessage("late", "a small one", {
+          files: [{ field: "files", bytes: new Uint8Array(3), filename: "small.bin" }],
+        });
+        const hung = await hasty.updateMessage("hangs", "text", "room-1").catch((cause) => cause);
+        return { sent: sent.id, took, stored: stored.id, hung: hung instanceof DuvetError && hung.detail.tag };
       }, [`127.0.0.1:${port}`, host] as const);
       expect(got.sent).toBe(message.id);
       expect(got.took).toBeGreaterThan(4000);
+      expect(got.stored).toBe(message.id);
       expect(got.hung).toBe("RequestTimeout");
     }, 40_000);
 

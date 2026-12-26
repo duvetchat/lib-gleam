@@ -33,23 +33,25 @@ async function received(response, onChunk) {
 }
 
 // One exchange. As on the BEAM, the timeout is idle time: what goes up, where
-// that's known, and each chunk of the answer restart it.
-export async function exchange(method, url, headers, pieces, timeoutMs, onProgress) {
+// that's known, and each chunk of the answer restart it; and the answer may
+// take answerTimeoutMs to start once the body went.
+export async function exchange(method, url, headers, pieces, timeoutMs, answerTimeoutMs, onProgress) {
   const body = joined([...pieces].map((piece) => piece.rawBuffer));
   const progress = onProgress instanceof Some ? onProgress[0] : () => {};
   if (body.length > 0 && typeof XMLHttpRequest === "function") {
-    return uploaded(method, url, headers, body, timeoutMs, progress);
+    return uploaded(method, url, headers, body, timeoutMs, answerTimeoutMs, progress);
   }
   const abort = new AbortController();
   let timer;
+  let limit = answerTimeoutMs;
   const restart = (ms) => {
     clearTimeout(timer);
     timer = setTimeout(() => abort.abort(), ms);
   };
   try {
-    // fetch says only that the whole body went, so an upload gets the time it
-    // takes at 128 KB a second too.
-    restart(timeoutMs + body.length / 128);
+    // fetch says only that the answer came, so what goes up gets the time it
+    // takes at 128 KB a second too, which an upload's answer has in it.
+    restart(Math.max(answerTimeoutMs, timeoutMs + body.length / 128));
     const response = await fetch(url, {
       method,
       headers: [...headers].map(([name, value]) => [name, value]),
@@ -57,12 +59,13 @@ export async function exchange(method, url, headers, pieces, timeoutMs, onProgre
       signal: abort.signal,
     });
     if (body.length > 0) progress(body.length, body.length);
+    limit = timeoutMs;
     restart(timeoutMs);
     const bytes = await received(response, () => restart(timeoutMs));
     return new Ok(new Response(response.status, toList([...response.headers.entries()]), bytes));
   } catch (cause) {
     if (abort.signal.aborted) {
-      return new GleamError(new TimedOut(method, new URL(url).pathname, timeoutMs));
+      return new GleamError(new TimedOut(method, new URL(url).pathname, limit));
     }
     return new GleamError(new Network(cause instanceof Error ? cause.message : String(cause)));
   } finally {
@@ -71,26 +74,27 @@ export async function exchange(method, url, headers, pieces, timeoutMs, onProgre
 }
 
 // An exchange with a body in a browser, whose XMLHttpRequest says how much of
-// it went up.
-function uploaded(method, url, headers, body, timeoutMs, progress) {
+// it went up. Until it says so, as a webview that says nothing of it, the time
+// is the answer's.
+function uploaded(method, url, headers, body, timeoutMs, answerTimeoutMs, progress) {
   const request = new XMLHttpRequest();
   let timer;
   return new Promise((resolve) => {
-    const restart = () => {
+    const restart = (ms) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        resolve(new GleamError(new TimedOut(method, new URL(url).pathname, timeoutMs)));
+        resolve(new GleamError(new TimedOut(method, new URL(url).pathname, ms)));
         request.abort();
-      }, timeoutMs);
+      }, ms);
     };
     let sent = 0;
     const wentUp = ({ loaded }) => {
-      restart();
+      restart(loaded < body.length ? timeoutMs : answerTimeoutMs);
       if (loaded > sent) progress((sent = loaded), body.length);
     };
     request.upload.onprogress = wentUp;
     request.upload.onload = wentUp;
-    request.onprogress = restart;
+    request.onprogress = () => restart(timeoutMs);
     request.onerror = () => resolve(new GleamError(new Network("the request failed")));
     request.onload = () => {
       const lines = request.getAllResponseHeaders().split("\r\n").filter((line) => line !== "");
@@ -106,7 +110,7 @@ function uploaded(method, url, headers, body, timeoutMs, progress) {
       // The browser says the body's length itself, and warns about anyone else's.
       if (name.toLowerCase() !== "content-length") request.setRequestHeader(name, value);
     }
-    restart();
+    restart(answerTimeoutMs);
     request.send(body);
   })
     .catch((cause) => new GleamError(new Network(cause instanceof Error ? cause.message : String(cause))))

@@ -31,7 +31,11 @@ export interface ClientOptions {
   ws?: string;
   /** Whether to use https and wss; a local server may not. True by default. */
   secure?: boolean;
-  /** A request fails once this long passes without progress. 20 seconds by default. */
+  /**
+   * A request fails once this long passes without progress. 20 seconds by default. An answer the
+   * API gives only once a storage or an email is done is waited for longer, a minute or more, and
+   * so is an upload's once it's all sent.
+   */
   timeoutMs?: number;
   /**
    * What the app is (`android/1.1.0`), sent as `X-Duvet-Client` with every request. The API
