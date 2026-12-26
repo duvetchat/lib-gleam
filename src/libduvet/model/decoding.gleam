@@ -32,6 +32,14 @@ pub fn field(object: Object, key: String) -> Option(Dynamic) {
 @external(javascript, "../../duvet_json_ffi.mjs", "is_null")
 fn is_null(value: Dynamic) -> Bool
 
+/// What [read] gives, or why it couldn't: a decoder here panics on a field
+/// missing or of the wrong type, which one answer or one event of another
+/// shape must not turn into a crash of whoever read it.
+@external(erlang, "duvet_answer_ffi", "rescue")
+@external(javascript, "../../duvet_answer_ffi.mjs", "rescue")
+@internal
+pub fn rescue(read: fn() -> a) -> Result(a, String)
+
 fn required(object: Object, key: String) -> Dynamic {
   case field(object, key) {
     Some(value) -> value

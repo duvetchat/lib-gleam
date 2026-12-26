@@ -722,7 +722,9 @@ fn bitwise_and(left: Int, right: Int) -> Int {
 // Gateway events
 // ---------------------------------------------------------------------------
 
-fn events_table() -> List(#(String, String, List(String))) {
+/// Each event the client handles, with its fixture and the keys the server
+/// always sets.
+pub fn events_table() -> List(#(String, String, List(String))) {
   [
     #("READY", "ready_event", []),
     #("SPACE_CREATE", "space_create_event", []),
@@ -1303,6 +1305,27 @@ pub fn ready_carries_each_conversations_read_position_test() {
   let bot = dispatch("READY", fixtures.load("bot_ready_event", "full"))
   let assert envelope.ReadyEvent(bot_ready) = bot
   should.equal(bot_ready.last_read_convs, None)
+}
+
+pub fn ready_carries_each_conversations_newest_message_test() {
+  let json = fixtures.load("ready_event", "full")
+  let assert envelope.ReadyEvent(full) = dispatch("READY", json)
+  should.equal(
+    full.last_msg_convs,
+    decoding.optional_string_map(json, "last_msg_convs"),
+  )
+  should.not_equal(full.last_msg_convs, Some(dict.new()))
+  // None with messages: empty, not null.
+  let assert envelope.ReadyEvent(none) =
+    dispatch("READY", fixtures.load("ready_event", "nulls"))
+  should.equal(none.last_msg_convs, Some(dict.new()))
+  // A gateway before it leaves it out, and so does a bot's READY.
+  let assert envelope.ReadyEvent(older) =
+    dispatch("READY", fixtures.without(json, "last_msg_convs"))
+  should.equal(older.last_msg_convs, None)
+  let assert envelope.ReadyEvent(bot) =
+    dispatch("READY", fixtures.load("bot_ready_event", "full"))
+  should.equal(bot.last_msg_convs, None)
 }
 
 pub fn user_update_carries_the_bio_test() {

@@ -80,6 +80,30 @@ reports `raw` (a frame as it came), `malformed`, `state`, `resumed`, `close`,
 `connectFailed` and `destroyed`. `client.gatewayManager().connectAll(shards)` runs one
 socket per shard with one set of listeners.
 
+An app with end-to-end encryption names itself with `duvetClient` and the user's device with
+`identifyDevice`, read at each identify; the gateway hands it encryption's events then. One
+that opens its socket before its JavaScript has loaded hands it over with
+`gateway.connect({ socket })`.
+
+## Voice and calls
+
+`WebRTCController` sends the messages a peer connection and a call need, and keeps who is in
+voice where. The media stays yours: the offers and answers are the `RTCPeerConnection`'s.
+
+```ts
+const voice = new WebRTCController(gateway);
+voice.onVoiceStateUpdate((update) => console.log(voice.voiceStates.participantsIn(update.roomId)));
+
+const offer = await peer.createOffer();
+await peer.setLocalDescription(offer);
+voice.joinVoice(roomId, offer);
+gateway.on("event", async (event) => {
+  if (event.tag === "VoiceJoinedPayloadEvent" && event.data.answer) {
+    await peer.setRemoteDescription(event.data.answer as RTCSessionDescriptionInit);
+  }
+});
+```
+
 ## Bots
 
 A bot authenticates with its token alone. Its endpoints are on `.bot`, and their bodies
@@ -100,13 +124,11 @@ await gateway.connect();
 
 ## What differs from the Gleam package
 
-- Voice and call signalling (`gateway/webrtc`, `VoiceStates`) isn't here yet. The events
-  arrive, and `gateway.send(type, data)` can send the messages by hand.
+- Voice and call events come as the gateway client's `event`s, not through the controller,
+  which passes on only the voice updates that changed `voiceStates`.
 - Requests can't be aborted, only time out. `onProgress` reports only that the whole body
   went, because `fetch` doesn't report uploads.
 - A refused gateway upgrade has no HTTP status (`httpStatus` is null): `WebSocket` hides it.
-- A bad frame is reported as `malformed` and the socket goes on, where the BEAM's actor
-  would crash.
 
 ## Development
 

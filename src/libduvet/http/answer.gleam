@@ -56,7 +56,7 @@ pub fn reading(
   case json.parse(from: body, using: decode.dynamic) {
     Error(_) -> Error(malformed("the answer isn't JSON"))
     Ok(value) ->
-      case rescue(fn() { read(value) }) {
+      case decoding.rescue(fn() { read(value) }) {
         Ok(read) -> Ok(read)
         Error(cause) -> Error(malformed(cause))
       }
@@ -70,7 +70,3 @@ fn present(value: Dynamic) -> Bool {
     None -> False
   }
 }
-
-@external(erlang, "duvet_answer_ffi", "rescue")
-@external(javascript, "../../duvet_answer_ffi.mjs", "rescue")
-fn rescue(read: fn() -> a) -> Result(a, String)

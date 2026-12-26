@@ -84,6 +84,11 @@ pub fn set_answers_resumes(server: Server, answers: Bool) -> Nil
 @external(erlang, "duvet_fake_gateway", "set_hold_ready")
 pub fn set_hold_ready(server: Server, hold: Bool) -> Nil
 
+/// Whether heartbeats are answered: while not, the gateway looks gone though
+/// its socket is open.
+@external(erlang, "duvet_fake_gateway", "set_acks")
+pub fn set_acks(server: Server, acks: Bool) -> Nil
+
 @external(erlang, "duvet_fake_gateway", "heartbeats")
 pub fn heartbeats(server: Server) -> Int
 

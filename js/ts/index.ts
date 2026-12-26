@@ -8,6 +8,7 @@ import { BotMethods, E2eMethods, RestMethods, type SignIn, decodeSignIn } from "
 
 export { DuvetError } from "./convert.js";
 export * from "./gateway.js";
+export * from "./voice.js";
 export type * from "./generated.js";
 
 const r: any = rest;

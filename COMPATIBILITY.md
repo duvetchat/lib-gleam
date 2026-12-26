@@ -92,6 +92,53 @@ before the events it needs.
   it isn't waiting for, so use one listener per kind (the gateway and voice
   tests do).
 
+## Duvet's desktop app
+
+The desktop has a gateway client of its own
+(`desktop-electrobun/src/mainview/src/lib/api/ws/connection.ts`), whose tests
+say what the app counts on. libduvet's clients, the BEAM's and `js/`'s, keep the
+same rules, checked on the fake gateway: `test/desktop_test.gleam`, with
+`gateway_test`, `resume_test` and `voice_test`, and `js/spec/gateway.test.ts`.
+The timings are the same too (a heartbeat every 45 s, 15 s for its ack, 1 s
+before the first reconnect and twice as long each time up to 30 s, with up to a
+second at random). What differs, deliberately:
+
+- **`last_seq` goes in every identify once an event came**, as in Dart, and
+  `session_token` only when resuming. The desktop sends neither when it wants a
+  new session. The gateway resumes only with both.
+- **A resume starts from READY's own `s`** while nothing came after it. The
+  desktop counts from 0 there, and so asks for a new session when its socket
+  goes right after READY.
+- **A socket that goes in the middle of a replay starts a new session**, as in
+  Dart. The app may have taken only part of what an event it got changes, and
+  READY has the state whole. The desktop asks to resume again.
+- **An attempt gets 15 seconds**, as in Dart. The desktop has no limit of its
+  own and waits for the browser's.
+- **Asking the API whether the session is still good is the app's**, since only
+  the app knows what signing out means. The desktop asks after a 4004 and every
+  few failed attempts, and here `FeedMessage.Closed` and
+  `FeedMessage.ConnectFailed` (how many attempts failed in a row, with the
+  gateway's status) say when. Each attempt and each identify reads the session's
+  token as it goes, so a token renewed meanwhile is the one sent. libduvet goes
+  on trying until it's destroyed or closed with a 4000, a session signed out
+  included, so an app that signs out destroys its client.
+- **Sending again what a lost socket may have taken is the app's**: a
+  `CALL_INITIATE`, a `CALL_ACCEPT` or a `VOICE_JOIN` with no answer yet when a
+  session resumes. `connection` (which socket a message went out on) and
+  `Resumed` are what it needs. So is an app's own `ACTIVITY_UPDATE`, which goes
+  through `send_message`.
+- **What the events mean to a screen is the app's.** The desktop's client also
+  keeps its lists of members, rooms, bans and calls, its unread marks, mention
+  counts and notification levels, and says who's typing. libduvet decodes every
+  event those come from and hands them over in the gateway's order, one at a
+  time, and keeps only who is in voice (`VoiceStates`).
+- **A field the API sends as `null` and one it leaves out read the same**,
+  `None`, as in Dart. The desktop tells them apart in SPACE_UPDATE and
+  USER_UPDATE, for APIs from before a field; the API sends both whole.
+- **An early socket is only `js/`'s**: `connect({ socket })` takes on one the
+  page opened before its JavaScript had loaded. Nothing loads that late on the
+  BEAM.
+
 ## End-to-end encryption
 
 `E2eApi(api)` is the module [`libduvet/http/e2e`](src/libduvet/http/e2e.gleam),

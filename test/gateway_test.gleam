@@ -16,7 +16,7 @@ import libduvet/api_router
 import libduvet/gateway/client
 import libduvet/gateway/feed.{
   type FeedMessage, type GatewayConnectionState, ConnectFailed, Connected,
-  Connecting, Disconnected, Payload, Reconnecting, StateChanged,
+  Connecting, Disconnected, Malformed, Payload, Reconnecting, StateChanged,
 }
 import libduvet/gateway/manager
 import libduvet/http/client as rest
@@ -585,5 +585,49 @@ pub fn a_destroyed_client_neither_connects_nor_sends_test() {
   }
   should.equal(fake_gateway.tokens(server), [])
   should.be_true(log_contains(logs, "cannot send \"heartbeat\""))
+  fake_gateway.stop(server)
+}
+
+pub fn an_event_the_models_cannot_read_is_reported_and_the_socket_goes_on_test() {
+  let server = fake_gateway.start()
+  let harness = manager_on(server, client.default_connect_timeout, None, True)
+  let assert Ok(Nil) = manager.connect_all(harness.manager, 1)
+  fake_gateway.wait_identifies(server, 1)
+  // A MESSAGE_DELETE without the message's ID, a frame and a close reason
+  // whose own fields are of the wrong type, then a whole MESSAGE_DELETE.
+  fake_gateway.push(server, "MESSAGE_DELETE", "{\"room_id\":\"r1\"}")
+  fake_gateway.write_batch(server, [
+    fake_gateway.RawText("{\"event\":3,\"s\":\"two\"}"),
+    fake_gateway.RawText("{\"event\":\"close-with-reason\",\"code\":\"x\"}"),
+  ])
+  fake_gateway.push(
+    server,
+    "MESSAGE_DELETE",
+    "{\"id\":\"m2\",\"room_id\":\"r1\"}",
+  )
+  let messages =
+    recorder.until(harness.recorder, 5000, fn(message) {
+      case message {
+        Payload(envelope.MessageDeletedEvent(_)) -> True
+        _ -> False
+      }
+    })
+  should.equal(
+    list.filter_map(messages, fn(message) {
+      case message {
+        Malformed(cause) -> Ok(cause)
+        Payload(envelope.MessageDeletedEvent(data)) -> Ok(data.id)
+        _ -> Error(Nil)
+      }
+    }),
+    [
+      "a MESSAGE_DELETE event couldn't be read: a model field is missing",
+      "a gateway event couldn't be read: a model field has the wrong type",
+      "a close reason couldn't be read: a model field has the wrong type",
+      "m2",
+    ],
+  )
+  should.equal(manager.connection(harness.manager), Some(1))
+  manager.destroy(harness.manager)
   fake_gateway.stop(server)
 }

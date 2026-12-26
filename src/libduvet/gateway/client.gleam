@@ -5,6 +5,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleam/time/duration.{type Duration}
 import gleam/time/timestamp.{type Timestamp}
@@ -72,6 +73,9 @@ pub type Config {
     /// names as `device_id`, read as each one goes out: see
     /// [with_identify_device].
     identify_device: Option(fn() -> Option(String)),
+    /// The gateway's 45 s and 15 s, which tests shorten: see [with_heartbeat].
+    heartbeat_interval: Int,
+    heartbeat_ack_timeout: Int,
     log: fn(String) -> Nil,
     feed: Feed,
   )
@@ -87,6 +91,8 @@ pub fn config(api: client.RestClient, feed: Feed) -> Config {
     resume: False,
     platform: None,
     identify_device: None,
+    heartbeat_interval: heartbeat_interval_ms,
+    heartbeat_ack_timeout: heartbeat_ack_timeout_ms,
     log: fn(_message) { Nil },
     feed: feed,
   )
@@ -129,6 +135,21 @@ pub fn with_identify_device(
   device: fn() -> Option(String),
 ) -> Config {
   Config(..config, identify_device: Some(device))
+}
+
+/// How long between heartbeats and how long an ack may take. The gateway's
+/// limits need the defaults: only tests change them.
+@internal
+pub fn with_heartbeat(
+  config: Config,
+  interval_ms: Int,
+  ack_timeout_ms: Int,
+) -> Config {
+  Config(
+    ..config,
+    heartbeat_interval: interval_ms,
+    heartbeat_ack_timeout: ack_timeout_ms,
+  )
 }
 
 pub fn with_log(config: Config, log: fn(String) -> Nil) -> Config {
@@ -786,7 +807,7 @@ fn start_heartbeat(engine: Engine) -> Engine {
   let _ =
     process.send_after(
       engine.command,
-      heartbeat_interval_ms,
+      engine.config.heartbeat_interval,
       Caller(Tick(HeartbeatTick(generation))),
     )
   engine
@@ -825,13 +846,13 @@ fn heartbeat_tick(engine: Engine, generation: Int) -> Engine {
           let _ =
             process.send_after(
               engine.command,
-              heartbeat_ack_timeout_ms,
+              engine.config.heartbeat_ack_timeout,
               Caller(Tick(AckTimedOut(ack_generation))),
             )
           let _ =
             process.send_after(
               engine.command,
-              heartbeat_interval_ms,
+              engine.config.heartbeat_interval,
               Caller(Tick(HeartbeatTick(engine.heartbeat_generation))),
             )
           Engine(..engine, ack_generation: ack_generation)
@@ -1018,34 +1039,25 @@ fn handle_text(engine: Engine, text: String) -> Engine {
   case
     json.parse(from: text, using: decode.dict(decode.string, decode.dynamic))
   {
-    Error(_) -> {
-      log(engine, "malformed message")
-      feed.publish(engine.config.feed, Malformed("a gateway frame isn't JSON"))
-      engine
-    }
+    Error(_) -> malformed(engine, "a gateway frame isn't JSON")
     Ok(object) -> {
       // The frame as it came, for a listener that reads it itself. It parsed,
       // so a line built around it stays JSON.
       feed.publish(engine.config.feed, RawFrame(text))
-      let type_ = decoding.string_or(object, "event", "")
+      let type_ =
+        decoding.rescue(fn() { decoding.string_or(object, "event", "") })
+        |> result.unwrap("")
       case string.lowercase(type_) {
-        "close-with-reason" -> {
-          let close =
-            envelope.close_reason_from_json(object, engine.config.shard_id)
-          log(
-            engine,
-            "the gateway closes the socket: "
-              <> int.to_string(close.code)
-              <> " "
-              <> close.reason,
-          )
-          let engine = case close.code == 4000 {
-            True -> Engine(..engine, stopped: True)
-            False -> engine
+        "close-with-reason" ->
+          case
+            decoding.rescue(fn() {
+              envelope.close_reason_from_json(object, engine.config.shard_id)
+            })
+          {
+            Ok(close) -> on_close_reason(engine, close)
+            Error(cause) ->
+              malformed(engine, "a close reason couldn't be read: " <> cause)
           }
-          feed.publish(engine.config.feed, Closed(close))
-          engine
-        }
         _ -> {
           let now = timestamp.system_time()
           let silence = case engine.last_heard_at {
@@ -1055,47 +1067,82 @@ fn handle_text(engine: Engine, text: String) -> Engine {
           let engine = Engine(..engine, last_heard_at: Some(now))
           case string.uppercase(type_) {
             "HEARTBEAT_ACK" -> on_ack(engine)
-            _ -> {
-              let envelope = envelope.from_json(object)
-              let engine = case envelope.s > 0 {
-                True -> Engine(..engine, last_seq: envelope.s)
-                False -> engine
+            _ ->
+              case envelope.read(object) {
+                Ok(envelope) -> on_envelope(engine, envelope, type_, silence)
+                Error(cause) -> malformed(engine, cause)
               }
-              case envelope.d {
-                None -> {
-                  log(
-                    engine,
-                    "warning: received event with null payload (type="
-                      <> type_
-                      <> ")",
-                  )
-                  engine
-                }
-                Some(payload) -> {
-                  let engine = case payload {
-                    envelope.ReadyEvent(data) ->
-                      Engine(
-                        ..engine,
-                        silence_before_ready: silence,
-                        session_token: Some(data.session_token),
-                        // Only on a socket opened after want_fresh_session:
-                        // see the field.
-                        fresh_after: case engine.fresh_after {
-                          Some(after) if engine.connections > after -> None
-                          other -> other
-                        },
-                        resuming: False,
-                      )
-                    _ -> engine
-                  }
-                  feed.publish(engine.config.feed, Payload(payload))
-                  engine
-                }
-              }
-            }
           }
         }
       }
+    }
+  }
+}
+
+/// What a frame said is lost, not the connection: the next one reads, and
+/// RawFrame has this one if it was JSON.
+fn malformed(engine: Engine, cause: String) -> Engine {
+  log(engine, "malformed message: " <> cause)
+  feed.publish(engine.config.feed, Malformed(cause))
+  engine
+}
+
+fn on_close_reason(
+  engine: Engine,
+  close: envelope.GatewayCloseReason,
+) -> Engine {
+  log(
+    engine,
+    "the gateway closes the socket: "
+      <> int.to_string(close.code)
+      <> " "
+      <> close.reason,
+  )
+  let engine = case close.code == 4000 {
+    True -> Engine(..engine, stopped: True)
+    False -> engine
+  }
+  feed.publish(engine.config.feed, Closed(close))
+  engine
+}
+
+fn on_envelope(
+  engine: Engine,
+  envelope: envelope.GatewayEnvelope,
+  type_: String,
+  silence: Duration,
+) -> Engine {
+  let engine = case envelope.s > 0 {
+    True -> Engine(..engine, last_seq: envelope.s)
+    False -> engine
+  }
+  case envelope.d {
+    None -> {
+      log(
+        engine,
+        "warning: received event with null payload (type=" <> type_ <> ")",
+      )
+      engine
+    }
+    Some(payload) -> {
+      let engine = case payload {
+        envelope.ReadyEvent(data) ->
+          Engine(
+            ..engine,
+            silence_before_ready: silence,
+            session_token: Some(data.session_token),
+            // Only on a socket opened after want_fresh_session: see the
+            // field.
+            fresh_after: case engine.fresh_after {
+              Some(after) if engine.connections > after -> None
+              other -> other
+            },
+            resuming: False,
+          )
+        _ -> engine
+      }
+      feed.publish(engine.config.feed, Payload(payload))
+      engine
     }
   }
 }

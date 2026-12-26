@@ -41,6 +41,8 @@ type Message {
   Space(payload: event.GatewaySpaceCreatePayload, reply: Subject(Nil))
   Ongoing(call: event.CallOngoingEvent, reply: Subject(Nil))
   Forget(room_id: String, reply: Subject(Nil))
+  RoomCreated(room_id: String, space_id: String, reply: Subject(Nil))
+  ForgetSpace(space_id: String, reply: Subject(Nil))
   Participants(room_id: String, reply: Subject(List(VoiceParticipant)))
   Rooms(reply: Subject(Dict(String, Dict(String, VoiceParticipant))))
 }
@@ -49,7 +51,14 @@ type State {
   State(
     rooms: Dict(String, Dict(String, VoiceParticipant)),
     versions: Dict(String, Int),
+    /// Whose space each room is, for a SPACE_DELETE, which names only the
+    /// space.
+    space_of: Dict(String, String),
   )
+}
+
+fn nobody() -> State {
+  State(rooms: dict.new(), versions: dict.new(), space_of: dict.new())
 }
 
 pub fn start() -> VoiceStates {
@@ -58,7 +67,7 @@ pub fn start() -> VoiceStates {
     process.spawn(fn() {
       let subject = process.new_subject()
       process.send(ready, subject)
-      loop(State(rooms: dict.new(), versions: dict.new()), subject)
+      loop(nobody(), subject)
     })
   VoiceStates(process.receive_forever(ready))
 }
@@ -107,6 +116,21 @@ pub fn forget(states: VoiceStates, room_id: String) -> Nil {
   ask(states, fn(reply) { Forget(room_id, reply) })
 }
 
+/// ROOM_CREATE: a room of [space_id]'s that no SPACE_CREATE had.
+pub fn room_created(
+  states: VoiceStates,
+  room_id: String,
+  space_id: String,
+) -> Nil {
+  ask(states, fn(reply) { RoomCreated(room_id, space_id, reply) })
+}
+
+/// SPACE_DELETE: a space deleted, or one the user is no longer in. The gateway
+/// sends no update for the people in its rooms' voice.
+pub fn forget_space(states: VoiceStates, space_id: String) -> Nil {
+  ask(states, fn(reply) { ForgetSpace(space_id, reply) })
+}
+
 /// VOICE_STATE_UPDATE: answers whether it applied, false for one that came
 /// after a newer one.
 pub fn apply(states: VoiceStates, update: event.VoiceStateEvent) -> Bool {
@@ -128,20 +152,20 @@ fn loop(state: State, subject: Subject(Message)) -> Nil {
     }
     Reset(calls, reply) -> {
       let state =
-        list.fold(
-          calls,
-          State(rooms: dict.new(), versions: dict.new()),
-          fn(state, call) {
-            call_states(state, call.conversation_id, call.voice_states)
-          },
-        )
+        list.fold(calls, nobody(), fn(state, call) {
+          call_states(state, call.conversation_id, call.voice_states)
+        })
       process.send(reply, Nil)
       loop(state, subject)
     }
     Space(payload, reply) -> {
       let state =
         dict.fold(payload.rooms, state, fn(state, room_id, _room) {
-          State(..state, rooms: dict.delete(state.rooms, room_id))
+          State(
+            ..state,
+            rooms: dict.delete(state.rooms, room_id),
+            space_of: dict.insert(state.space_of, room_id, payload.space.id),
+          )
         })
       let state = case payload.voice_states {
         Some(states) ->
@@ -174,6 +198,19 @@ fn loop(state: State, subject: Subject(Message)) -> Nil {
     Forget(room_id, reply) -> {
       process.send(reply, Nil)
       loop(State(..state, rooms: dict.delete(state.rooms, room_id)), subject)
+    }
+    RoomCreated(room_id, space_id, reply) -> {
+      process.send(reply, Nil)
+      let space_of = dict.insert(state.space_of, room_id, space_id)
+      loop(State(..state, space_of: space_of), subject)
+    }
+    ForgetSpace(space_id, reply) -> {
+      process.send(reply, Nil)
+      let rooms =
+        dict.filter(state.rooms, fn(room_id, _users) {
+          dict.get(state.space_of, room_id) != Ok(space_id)
+        })
+      loop(State(..state, rooms: rooms), subject)
     }
     Participants(room_id, reply) -> {
       let participants = case dict.get(state.rooms, room_id) {
@@ -247,7 +284,7 @@ fn apply_update(state: State, update: event.VoiceStateEvent) -> #(State, Bool) {
         True -> insert_participant(state.rooms, participant)
         False -> remove_participant(state.rooms, update.room_id, update.user_id)
       }
-      #(State(rooms: rooms, versions: versions), True)
+      #(State(..state, rooms: rooms, versions: versions), True)
     }
   }
 }
@@ -263,6 +300,7 @@ fn snapshot(state: State, participant: VoiceParticipant) -> State {
     True -> state
     False ->
       State(
+        ..state,
         rooms: insert_participant(state.rooms, participant),
         versions: dict.insert(state.versions, key, participant.version),
       )

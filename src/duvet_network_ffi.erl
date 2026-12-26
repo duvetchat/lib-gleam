@@ -169,7 +169,7 @@ ws_owner(Url, Headers, Timeout, Subject) ->
                     subject_send(Subject, {tagged, self(), opened}),
                     ws_loop(ConnPid, StreamRef, Subject, ParentRef);
                 {error, Error} ->
-                    catch gun:close(ConnPid),
+                    catch gun:shutdown(ConnPid),
                     subject_send(Subject, {tagged, self(), {open_failed, Error}})
             end;
         {error, Error} ->
@@ -182,7 +182,17 @@ open_connection(Url, Deadline) ->
             Scheme = to_binary(Scheme0),
             Host = to_list(to_binary(Host0)),
             Port = maps:get(port, Parsed, default_port(Scheme)),
-            Options0 = #{protocols => [http], supervise => false},
+            %% Unsupervised, so gun:close/1 does nothing to it: gun:shutdown/1
+            %% closes it, as this process's end does, and waits this long for
+            %% the gateway's part (15 s by default), which one gone quiet
+            %% never does.
+            Closing = #{closing_timeout => 1000},
+            Options0 = #{
+                protocols => [http],
+                supervise => false,
+                http_opts => Closing,
+                ws_opts => Closing
+            },
             Options = case Scheme of
                 <<"wss">> -> Options0#{transport => tls, tls_opts => tls_options(Host)};
                 <<"https">> -> Options0#{transport => tls, tls_opts => tls_options(Host)};
@@ -194,10 +204,10 @@ open_connection(Url, Deadline) ->
                     case gun:await_up(ConnPid, Left) of
                         {ok, _Protocol} -> {ok, ConnPid};
                         {error, timeout} ->
-                            catch gun:close(ConnPid),
+                            catch gun:shutdown(ConnPid),
                             {error, timeout};
                         {error, Reason} ->
-                            catch gun:close(ConnPid),
+                            catch gun:shutdown(ConnPid),
                             {error, {network, reason_to_binary(Reason)}}
                     end;
                 {error, Reason} ->
@@ -235,7 +245,7 @@ ws_loop(ConnPid, StreamRef, Subject, ParentRef) ->
             subject_send(Subject, {tagged, self(), {frames, [normalize_gun(Frame)]}}),
             case is_close_gun(Frame) of
                 true ->
-                    catch gun:close(ConnPid),
+                    catch gun:shutdown(ConnPid),
                     ok;
                 false ->
                     ws_loop(ConnPid, StreamRef, Subject, ParentRef)
@@ -267,10 +277,10 @@ ws_loop(ConnPid, StreamRef, Subject, ParentRef) ->
             ws_loop(ConnPid, StreamRef, Subject, ParentRef);
         {ws_close, Code, Reason} ->
             catch gun:ws_send(ConnPid, StreamRef, {close, Code, Reason}),
-            catch gun:close(ConnPid),
+            catch gun:shutdown(ConnPid),
             ok;
         {'DOWN', ParentRef, process, _, _} ->
-            catch gun:close(ConnPid),
+            catch gun:shutdown(ConnPid),
             ok;
         _Other ->
             ws_loop(ConnPid, StreamRef, Subject, ParentRef)
@@ -324,9 +334,9 @@ ws_send(Owner, Text) ->
         {error, <<"timeout">>}
     end.
 
-%% ws_close(Owner, Code, Reason) starts the closing handshake and closes the
-%% connection at once, so the gateway sees it end (a gateway may never answer
-%% the handshake, and a lingering socket would count as another).
+%% ws_close(Owner, Code, Reason) starts the closing handshake, and closes the
+%% connection once the gateway answers it, or within a second (a gateway may
+%% never answer, and a lingering socket would count as another).
 ws_close(Owner, Code, Reason) ->
     Owner ! {ws_close, Code, Reason},
     nil.
