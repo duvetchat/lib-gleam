@@ -1,7 +1,7 @@
 // The REST client against a fake API, down to the requests it sends: the parts
 // that are new on JavaScript (fetch, promises, conversions) and the rules the
 // BEAM's suite checks (renewal, bots, errors).
-import { afterAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DuvetClient, DuvetError } from "../ts/index";
@@ -97,17 +97,40 @@ test("a file goes as a multipart form with its bytes intact", async () => {
   expect(progress.at(-1)![0]).toBe(progress.at(-1)![1]);
 });
 
-test("an upload has the time its body takes, besides the timeout", async () => {
+test("an upload waits for its files to be stored, past the client's timeout", async () => {
   answer = async () => {
     await Bun.sleep(500);
     return Response.json(await fixture("message_model.full"));
   };
   const client = new DuvetClient({ ...options, token: "t", timeoutMs: 100 });
-  // 128 KB a second: this one has 2 seconds more.
-  const files = [{ field: "files", bytes: new Uint8Array(256_000), filename: "data.bin" }];
+  const files = [{ field: "files", bytes: new Uint8Array(3), filename: "data.bin" }];
   expect((await client.sendMessage("room", "with a file", { files })).id).toBeString();
   const failure = await client.sendMessage("room", "alone").catch((cause) => cause);
   expect(failure.detail.tag).toBe("RequestTimeout");
+});
+
+test("an answer the API gives late is waited for as on the BEAM", async () => {
+  answer = () => new Response("no", { status: 500 });
+  const client = new DuvetClient({ ...options, token: "t", timeoutMs: 50 });
+  const files = [{ field: "files", bytes: new Uint8Array(3), filename: "data.bin" }];
+  const armed = spyOn(globalThis, "setTimeout");
+  try {
+    for (const [call, ms] of [
+      [() => client.getFriends(), 50],
+      [() => client.sendVerificationEmail(), 60_000],
+      [() => client.deleteAccount("p", []), 150_000],
+      [() => client.deleteAllMyAttachments(), 86_400_000],
+      [() => client.e2e.signedFile("/attachments/a1?sig=x"), 60_000],
+      [() => client.sendMessage("room", "with a file", { files }), 62_000],
+    ] as Array<[() => Promise<unknown>, number]>) {
+      armed.mockClear();
+      expect(await call().catch((cause) => cause.detail.tag)).toBe("ApiError");
+      // A few bytes that go up take a fraction of a millisecond more.
+      expect(Math.floor(Math.max(...armed.mock.calls.map(([, wait]) => wait ?? 0)))).toBe(ms);
+    }
+  } finally {
+    armed.mockRestore();
+  }
 });
 
 test("a message's embeds go with its files, one a field", async () => {

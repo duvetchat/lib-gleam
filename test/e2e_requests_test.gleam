@@ -17,6 +17,7 @@ import libduvet/api_router
 import libduvet/error
 import libduvet/http/client
 import libduvet/http/e2e as api
+import libduvet/http/send
 import libduvet/http/transport
 import libduvet/model/decoding
 import libduvet/model/e2e
@@ -1451,20 +1452,38 @@ pub fn a_limited_download_says_the_wait_it_was_given_test() {
 }
 
 pub fn a_download_that_stops_arriving_fails_with_a_timeout_test() {
-  let c =
-    streaming(
-      fn(_, _, _) {
+  // Some of it came, then nothing more: the caller's timer ends it.
+  let request =
+    transport.Request(
+      method: "GET",
+      url: "https://api.duvet.chat/attachments/a1",
+      headers: [],
+      body: [],
+      timeout_ms: 100,
+    )
+  should.equal(
+    send.send_receiving(
+      fn(_, _, on_activity) {
+        on_activity(3, 7)
         process.sleep_forever()
         Ok(transport.Response(200, [], <<>>))
       },
+      request,
       100,
-    )
-  let assert Error(failure) =
+      no_abort(),
+      None,
+      None,
+    ),
+    Error(send.TimedOut("GET", "/attachments/a1", 100)),
+  )
+  // It gets a minute, whatever the client's timeout: here it's the transport
+  // that gives up, at once.
+  let c = streaming(fn(_, _, _) { Error(transport.Timeout) }, 100)
+  let assert Error(error.RequestTimeout(timeout_ms: 60_000, ..)) =
     api.signed_file(
       c,
       "/attachments/a1?sig=x&exp=9",
       on_progress: None,
       abort: no_abort(),
     )
-  should.be_true(error.is_timeout(failure))
 }

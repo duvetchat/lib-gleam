@@ -214,8 +214,10 @@ its document, which the API reads as Dart's empty list: none given.
 ## Transports
 
 - REST: hackney. A request runs in a process of its own; the caller's idle
-  timeout and abort kill it, which closes the connection. Uploads go in 64 KiB
-  pieces with progress, and the body's length is sent explicitly. A
+  timeout and abort kill it, which closes the connection. The routes the API
+  answers slowly, and an upload once it's all sent, wait longer, as in Dart;
+  `bot.next_interaction`, which Dart doesn't have, does too. Uploads go in
+  64 KiB pieces with progress, and the body's length is sent explicitly. A
   `transport.Transport` reports the answer's bytes as they come, with its
   length (-1 when it doesn't say), which a signed download's progress passes
   on (Dart's `sendWithin(onReceiveProgress:)`).

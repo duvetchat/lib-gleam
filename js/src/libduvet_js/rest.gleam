@@ -40,6 +40,7 @@ fn exchange(
   headers: List(#(String, String)),
   pieces: List(BitArray),
   timeout_ms: Int,
+  answer_timeout_ms: Int,
   on_progress: Option(fn(Int, Int) -> Nil),
 ) -> Promise(Result(transport.Response, send.SendError))
 
@@ -229,6 +230,7 @@ fn send_once(
     built.headers,
     built.pieces,
     meta.timeout,
+    core.answer_timeout(body, built.pieces, meta.timeout),
     meta.on_progress,
   )
   |> promise.map(from_send)
@@ -246,7 +248,11 @@ pub fn signed_file(
   abort _abort: Option(Subject(a)),
 ) -> Promise(Result(BitArray, DuvetError)) {
   use outcome <- promise.map(
-    download(core.signed_url(client.router, url), client.timeout_ms, on_receive)
+    download(
+      core.signed_url(client.router, url),
+      int.max(client.timeout_ms, core.slow_answer_ms),
+      on_receive,
+    )
     |> promise.map(from_send),
   )
   case outcome {
@@ -343,7 +349,15 @@ fn refresh_with_retries(
       core.client_header(client.duvet_client),
     )
   use outcome <- promise.await(
-    exchange("POST", url, headers, [], client.timeout_ms, None)
+    exchange(
+      "POST",
+      url,
+      headers,
+      [],
+      client.timeout_ms,
+      client.timeout_ms,
+      None,
+    )
     |> promise.map(from_send),
   )
   case outcome {

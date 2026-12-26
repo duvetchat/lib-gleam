@@ -44,7 +44,8 @@ pub fn next_interaction(
   let meta = client.default_meta(client)
   let meta = case wait_short {
     True -> core.with_query(meta, [#("wait", "short")])
-    False -> meta
+    // The API's 20 seconds are the client's usual timeout too.
+    False -> core.patient(meta, core.slow_answer_ms)
   }
   request_json(
     client,

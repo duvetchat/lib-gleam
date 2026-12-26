@@ -29,13 +29,15 @@ import libduvet/model/space
 import libduvet/model/user
 import libduvet/model/user_status
 
-/// How long a storage transfer's start may wait for its answer: the API probes
-/// its buckets for 30 s at most before it answers.
-const transfer_started_ms = 60_000
+// The waits longer than `core.slow_answer_ms`, for answers the API gives only
+// once something slow is done. test/slow_routes_test.gleam has every call's.
 
-/// How long a bucket's deletion with its files may wait for its answer, which
-/// comes once each file is deleted, as long as their number takes.
+/// Files deleted from their storages one after another, as long as their
+/// number takes.
 const files_deleted_ms = 86_400_000
+
+/// An account's deletion, whose transaction the API gives 2 minutes.
+const account_deleted_ms = 150_000
 
 // ---------------------------------------------------------------------------
 // Auth (logging in and out is the client's, which keeps the tokens)
@@ -62,7 +64,7 @@ pub fn sign_in(
         #("email", json.string(email)),
       ]),
     ),
-    without_renewal(client),
+    without_renewal(client) |> core.patient(core.slow_answer_ms),
   )
 }
 
@@ -89,7 +91,7 @@ pub fn send_verification_email(
     "/api/auth/verify/send",
     "send verification email",
     core.NoBody,
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
   )
 }
 
@@ -133,7 +135,7 @@ pub fn forgot_password(
     "/api/auth/forgot-password",
     "send reset email",
     json_body([#("email", json.string(email))]),
-    without_renewal(client),
+    without_renewal(client) |> core.patient(core.slow_answer_ms),
   )
 }
 
@@ -146,7 +148,7 @@ pub fn send_reset_password_email(
     "/api/auth/reset-password/send",
     "send reset password email",
     core.NoBody,
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
   )
 }
 
@@ -178,7 +180,7 @@ pub fn send_change_email(
     "/api/auth/change-email/send",
     "send email change request",
     json_body([#("email", json.string(email))]),
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
   )
 }
 
@@ -612,7 +614,7 @@ pub fn delete_space_attachment(
     "/api/spaces/" <> space_id <> "/attachments/" <> attachment_id,
     "delete space attachment",
     core.NoBody,
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
   )
 }
 
@@ -626,7 +628,7 @@ pub fn delete_all_space_attachments(
     "/api/spaces/" <> space_id <> "/attachments",
     "delete all space attachments",
     core.NoBody,
-    client_default_meta(client),
+    patient(client, files_deleted_ms),
   )
 }
 
@@ -655,7 +657,7 @@ pub fn create_space_bucket(
     "/api/spaces/" <> space_id <> "/buckets",
     "create space bucket",
     core.JsonBody(rest.bucket_payload_to_json(data)),
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
     rest.storage_bucket_from_json,
   )
 }
@@ -672,7 +674,7 @@ pub fn update_space_bucket(
     "/api/spaces/" <> space_id <> "/buckets/" <> bucket_id,
     "update space bucket",
     core.JsonBody(rest.bucket_payload_to_json(data)),
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
     rest.storage_bucket_from_json,
   )
 }
@@ -751,7 +753,7 @@ pub fn create_space_transfer(
     "/api/spaces/" <> space_id <> "/storage/transfers",
     "create space transfer",
     core.JsonBody(rest.create_transfer_payload_to_json(data)),
-    patient(client, transfer_started_ms),
+    patient(client, core.slow_answer_ms),
     rest.storage_transfer_from_json,
   )
 }
@@ -2700,7 +2702,7 @@ pub fn delete_account(
         }),
       ),
     ]),
-    client_default_meta(client),
+    patient(client, account_deleted_ms),
   )
   |> result.map_error(leave_refused(action, _))
 }
@@ -2937,7 +2939,7 @@ pub fn delete_my_attachment(
     "/api/users/@me/attachments/" <> id,
     "delete attachment",
     core.NoBody,
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
   )
 }
 
@@ -2950,7 +2952,7 @@ pub fn delete_all_my_attachments(
     "/api/users/@me/attachments",
     "delete all attachments",
     core.NoBody,
-    client_default_meta(client),
+    patient(client, files_deleted_ms),
   )
 }
 
@@ -2977,7 +2979,7 @@ pub fn create_my_bucket(
     "/api/users/@me/buckets",
     "create bucket",
     core.JsonBody(rest.bucket_payload_to_json(data)),
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
     rest.storage_bucket_from_json,
   )
 }
@@ -2993,7 +2995,7 @@ pub fn update_my_bucket(
     "/api/users/@me/buckets/" <> id,
     "update bucket",
     core.JsonBody(rest.bucket_payload_to_json(data)),
-    client_default_meta(client),
+    patient(client, core.slow_answer_ms),
     rest.storage_bucket_from_json,
   )
 }
@@ -3064,7 +3066,7 @@ pub fn create_my_transfer(
     "/api/users/@me/storage/transfers",
     "create transfer",
     core.JsonBody(rest.create_transfer_payload_to_json(data)),
-    patient(client, transfer_started_ms),
+    patient(client, core.slow_answer_ms),
     rest.storage_transfer_from_json,
   )
 }
@@ -3688,8 +3690,7 @@ fn client_default_meta(client: client.RestClient) -> core.Meta(a) {
 
 /// The defaults for a request the API answers late, [timeout_ms] at least.
 fn patient(client: client.RestClient, timeout_ms: Int) -> core.Meta(a) {
-  let meta = client_default_meta(client)
-  core.with_timeout(meta, int.max(meta.timeout, timeout_ms))
+  core.patient(client_default_meta(client), timeout_ms)
 }
 
 fn bucket_deletion(

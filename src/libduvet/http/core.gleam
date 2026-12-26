@@ -17,6 +17,13 @@ import libduvet/http/transport
 import libduvet/json_value
 import libduvet/model/decoding
 
+/// How long an answer may take that the API gives only once a slow step it
+/// bounds itself is done, as the desktop app waits for it: a bucket checked, a
+/// transfer's buckets probed, a file deleted from its storage or read from it
+/// (30 s each), an email sent (40 s), or a bot's wait for an interaction
+/// (20 s).
+pub const slow_answer_ms = 60_000
+
 /// How a request authenticates: a person's session, or a bot's token. A bot
 /// sends `Authorization: Bot <token>` and has no session token, so a 401 ends
 /// the request instead of renewing a session it doesn't have.
@@ -144,6 +151,12 @@ pub fn with_timeout(meta: Meta(a), timeout: Int) -> Meta(a) {
   )
 }
 
+/// The meta for a request the API answers late: its timeout, or [timeout_ms]
+/// when that's longer.
+pub fn patient(meta: Meta(a), timeout_ms: Int) -> Meta(a) {
+  with_timeout(meta, int.max(meta.timeout, timeout_ms))
+}
+
 pub fn with_progress(
   meta: Meta(a),
   on_progress: fn(Int, Int) -> Nil,
@@ -200,7 +213,7 @@ pub fn request(
       root: meta.root,
       duvet_client: core.duvet_client,
     )
-  case send_once(core, sent, meta) {
+  case send_once(core, sent, body, meta) {
     Error(failure) -> Error(failure)
     Ok(response) ->
       case meta.renew && core.auth == Session && response.status == 401 {
@@ -228,7 +241,7 @@ pub fn request(
                   root: meta.root,
                   duvet_client: core.duvet_client,
                 )
-              case send_once(core, resent, meta) {
+              case send_once(core, resent, body, meta) {
                 Error(failure) -> Error(failure)
                 Ok(second) -> assert_ok(second, action)
               }
@@ -331,9 +344,7 @@ fn with_length(
   headers: List(#(String, String)),
   pieces: List(BitArray),
 ) -> List(#(String, String)) {
-  let length =
-    list.fold(pieces, 0, fn(total, piece) { total + bit_array.byte_size(piece) })
-  list.append(headers, [#("content-length", int.to_string(length))])
+  list.append(headers, [#("content-length", int.to_string(size(pieces)))])
 }
 
 /// The file at [url], a URL the API signed (a history part's, a backup
@@ -341,29 +352,32 @@ fn with_length(
 /// It goes with none of the app's headers, no `Authorization`,
 /// `X-Session-Token` or `X-Duvet-Client`: a redirect would carry them to the
 /// storage's host. [on_receive] hears the bytes received so far and their
-/// total, -1 when the answer doesn't say, and it fails with a timeout when the
-/// client's timeout passes without progress. A refusal (a signature expired)
-/// is an [error.ApiError] with its `Retry-After`, never an [error.AuthError]:
-/// it says nothing of the session (Dart's `E2eApi.signedFile`).
+/// total, -1 when the answer doesn't say, and it fails with a timeout when a
+/// minute (the client's timeout when longer) passes without progress, as the
+/// API gives the storage it reads the file from 30 s. A refusal (a signature
+/// expired) is an [error.ApiError] with its `Retry-After`, never an
+/// [error.AuthError]: it says nothing of the session (Dart's
+/// `E2eApi.signedFile`).
 pub fn signed_file(
   core: Core,
   url: String,
   on_receive: Option(send.Progress),
   abort: Option(Subject(a)),
 ) -> Result(BitArray, DuvetError) {
+  let timeout_ms = int.max(core.timeout_ms, slow_answer_ms)
   let request =
     transport.Request(
       method: "GET",
       url: signed_url(core.router, url),
       headers: [],
       body: [],
-      timeout_ms: core.timeout_ms,
+      timeout_ms: timeout_ms,
     )
   case
     send.send_receiving(
       core.transport,
       request,
-      core.timeout_ms,
+      timeout_ms,
       abort,
       None,
       on_receive,
@@ -436,9 +450,38 @@ pub fn auth_headers(
   }
 }
 
+/// How long the answer to [body], sent as [pieces], may take once the last of
+/// it went: [timeout_ms], or, for a form or bytes, as long as the API may take
+/// to store what came when that's longer. It stores a request's files one after
+/// another, each for 30 s and 1 s more per 256 KiB at most, then has 30 s to
+/// record them. This is a minute for each, as the desktop has it, and 2 s per
+/// 256 KiB, the second one for what was still on its way as the last piece
+/// left.
+pub fn answer_timeout(
+  body: Body,
+  pieces: List(BitArray),
+  timeout_ms: Int,
+) -> Int {
+  let stored = fn(files) {
+    let parts = { size(pieces) + 262_143 } / 262_144
+    int.max(timeout_ms, 60_000 * int.max(1, files) + 2000 * parts)
+  }
+  case body {
+    NoBody | JsonBody(_) -> timeout_ms
+    BytesBody(_) -> stored(1)
+    FormBody(files:, ..) | MultipartBody(files:, ..) ->
+      stored(list.length(files))
+  }
+}
+
+fn size(pieces: List(BitArray)) -> Int {
+  list.fold(pieces, 0, fn(total, piece) { total + bit_array.byte_size(piece) })
+}
+
 fn send_once(
   core: Core,
   built: Built,
+  body: Body,
   meta: Meta(a),
 ) -> Result(transport.Response, DuvetError) {
   let request =
@@ -447,7 +490,7 @@ fn send_once(
       url: built.url,
       headers: built.headers,
       body: built.pieces,
-      timeout_ms: meta.timeout,
+      timeout_ms: answer_timeout(body, built.pieces, meta.timeout),
     )
   send.send_within(
     core.transport,

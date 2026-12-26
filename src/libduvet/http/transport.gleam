@@ -13,10 +13,11 @@ pub type Request {
     headers: List(#(String, String)),
     /// The body, in pieces of at most 64 KiB: [] for none.
     body: List(BitArray),
-    /// How long the exchange may go without progress. The caller counts it
-    /// too, and kills the exchange past it; a transport that gives up by
-    /// itself waits this long at least, as a few requests wait longer for
-    /// their answer than the client's timeout.
+    /// How long the answer may take to start once the body went, the longest
+    /// the exchange goes without progress. The caller counts it too, and kills
+    /// the exchange past it, or past the client's timeout while the body goes
+    /// out; a transport that gives up by itself waits this long at least, as
+    /// some requests wait longer for their answer than the client's timeout.
     timeout_ms: Int,
   )
 }
