@@ -148,7 +148,7 @@ fn user_me_json() -> json.Json {
     #("id", json.string("u1")),
     #("username", json.string("me")),
     #("email_verified", json.bool(True)),
-    #("custom", json.string("")),
+    #("bio", json.null()),
     #("status_text", json.string("Shipping")),
     #("status_emoji", json.string("🚀")),
     #("created_at", json.string(api_client.time)),
@@ -168,7 +168,7 @@ pub fn update_user_sends_the_custom_status_an_empty_one_clearing_it_test() {
       clear_avatar: False,
       banner: None,
       clear_banner: False,
-      custom: None,
+      bio: None,
       status_text: text,
       status_emoji: emoji,
     )

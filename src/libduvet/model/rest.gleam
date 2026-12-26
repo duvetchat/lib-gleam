@@ -372,6 +372,91 @@ pub fn storage_transfer_from_json(object: decoding.Object) -> StorageTransfer {
   )
 }
 
+/// One of a storage transfer's files, as a page of them lists it
+/// (`methods.get_my_transfer_files`, `methods.get_space_transfer_files`).
+pub type StorageTransferFile {
+  StorageTransferFile(
+    attachment_id: String,
+    filename: String,
+    size_bytes: Int,
+    /// A [storage_transfer_file_status] value.
+    status: Int,
+    /// Why it was skipped or failed (`deleted`, `too large for the target`);
+    /// None otherwise.
+    error: Option(String),
+  )
+}
+
+pub fn storage_transfer_file_from_json(
+  object: decoding.Object,
+) -> StorageTransferFile {
+  StorageTransferFile(
+    attachment_id: decoding.string(object, "attachment_id"),
+    filename: decoding.string(object, "filename"),
+    size_bytes: decoding.int(object, "size_bytes"),
+    status: decoding.int(object, "status"),
+    error: decoding.optional_string(object, "error"),
+  )
+}
+
+/// What a file is, by its media type, for a transfer of only some kinds.
+pub type StorageTransferKind {
+  Image
+  Video
+  Audio
+  /// Anything that isn't an image, a video or audio.
+  Other
+}
+
+fn storage_transfer_kind_to_json(kind: StorageTransferKind) -> json.Json {
+  json.string(case kind {
+    Image -> "image"
+    Video -> "video"
+    Audio -> "audio"
+    Other -> "other"
+  })
+}
+
+/// A storage transfer to start (`methods.create_my_transfer`,
+/// `methods.create_space_transfer`): its owner's files move from [source] to
+/// [target], each `"default"`, a user's default storage (a space has none), or
+/// one of the owner's buckets, by its ID. With neither [attachment_ids] nor
+/// [kinds], it takes every file in the source.
+pub type CreateTransferPayload {
+  CreateTransferPayload(
+    source: String,
+    target: String,
+    /// The files to move, 1000 at most, each in the source. Not with [kinds].
+    attachment_ids: List(String),
+    /// The kinds of the source's files to move. Not with [attachment_ids].
+    kinds: List(StorageTransferKind),
+    /// The originals stay in the source, which has to be a bucket.
+    keep_source: Bool,
+  )
+}
+
+pub fn create_transfer_payload_to_json(
+  payload: CreateTransferPayload,
+) -> json.Json {
+  json.object(
+    list.flatten([
+      [
+        #("source", json.string(payload.source)),
+        #("target", json.string(payload.target)),
+      ],
+      case payload.attachment_ids {
+        [] -> []
+        ids -> [#("attachment_ids", json.array(ids, json.string))]
+      },
+      case payload.kinds {
+        [] -> []
+        kinds -> [#("kinds", json.array(kinds, storage_transfer_kind_to_json))]
+      },
+      [#("keep_source", json.bool(payload.keep_source))],
+    ]),
+  )
+}
+
 /// What creating or updating a storage bucket takes.
 pub type BucketPayload {
   BucketPayload(

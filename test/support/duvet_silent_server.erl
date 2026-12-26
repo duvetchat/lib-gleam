@@ -5,12 +5,14 @@
 %% network. resume/1 makes it read, which is when it sees the client drop.
 %%
 %% start_slow(Json) reads a request's body a piece at a time, 5ms apart, then
-%% answers Json; received/1 counts the body bytes it read.
+%% answers Json; received/1 counts the body bytes it read. start_late(Json,
+%% Delay) answers it Delay ms after the request.
 -module(duvet_silent_server).
 
 -export([
     start/1,
     start_slow/1,
+    start_late/2,
     port/1,
     dropped/1,
     resume/1,
@@ -22,7 +24,10 @@ start(Reading) ->
     listen(fun(Socket, Server) -> silent(Socket, Server, Reading) end).
 
 start_slow(Json) ->
-    listen(fun(Socket, Server) -> slow(Socket, Server, Json) end).
+    start_late(Json, 0).
+
+start_late(Json, Delay) ->
+    listen(fun(Socket, Server) -> slow(Socket, Server, Json, Delay) end).
 
 listen(Handler) ->
     {ok, Listen} = gen_tcp:listen(0, [
@@ -139,14 +144,15 @@ read_and_ignore(Socket, Server) ->
             Server ! {handler, self(), closed}
     end.
 
-%% Reads one request's body slowly, then answers it.
-slow(Socket, Server, Json) ->
+%% Reads one request's body slowly, then answers it after Delay.
+slow(Socket, Server, Json, Delay) ->
     receive go -> ok end,
     Server ! {handler, self(), registered},
     case read_headers(Socket, <<>>) of
         {ok, Rest, ContentLength} ->
             Received = read_body(Socket, Rest, ContentLength, 0),
             Server ! {handler, self(), received, Received},
+            timer:sleep(Delay),
             Response = [
                 <<"HTTP/1.1 200 OK\r\n">>,
                 <<"Content-Type: application/json\r\n">>,

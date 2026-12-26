@@ -1,4 +1,5 @@
 import gleam/bit_array
+import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
@@ -12,6 +13,11 @@ pub type Request {
     headers: List(#(String, String)),
     /// The body, in pieces of at most 64 KiB: [] for none.
     body: List(BitArray),
+    /// How long the exchange may go without progress. The caller counts it
+    /// too, and kills the exchange past it; a transport that gives up by
+    /// itself waits this long at least, as a few requests wait longer for
+    /// their answer than the client's timeout.
+    timeout_ms: Int,
   )
 }
 
@@ -59,9 +65,9 @@ pub fn header(response: Response, name: String) -> Result(String, Nil) {
 
 /// The transport the library ships: hackney, through duvet_network_ffi.
 ///
-/// [timeout_ms] bounds each wait for progress at the socket level as well as
-/// the caller's own timer, so a stuck exchange can't outlive it if the caller
-/// is killed at an awkward moment.
+/// [timeout_ms], or the request's own when that's longer, bounds each wait for
+/// progress at the socket level as well as the caller's own timer, so a stuck
+/// exchange can't outlive it if the caller is killed at an awkward moment.
 pub fn hackney(timeout_ms: Int) -> Transport {
   fn(
     request: Request,
@@ -73,7 +79,7 @@ pub fn hackney(timeout_ms: Int) -> Transport {
       request.url,
       request.headers,
       request.body,
-      timeout_ms,
+      int.max(timeout_ms, request.timeout_ms),
       on_progress,
       on_activity,
     )

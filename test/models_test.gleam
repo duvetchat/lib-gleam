@@ -605,9 +605,9 @@ pub fn the_other_users_public_profile_and_none_from_an_older_api_test() {
   let json = fixtures.load("friend", "full")
   let friend = conversation.friend_from_json(json)
   let assert Some(profile) = friend.user
-  should.equal(#(profile.id, profile.custom, profile.flags, profile.badges), #(
+  should.equal(#(profile.id, profile.bio, profile.flags, profile.badges), #(
     decoding.string(decoding.object(json, "user"), "id"),
-    decoding.string(decoding.object(json, "user"), "custom"),
+    Some(decoding.string(decoding.object(json, "user"), "bio")),
     decoding.int(decoding.object(json, "user"), "flags"),
     decoding.int(decoding.object(json, "user"), "badges"),
   ))
@@ -678,8 +678,8 @@ pub fn a_members_and_a_dms_user_the_whole_public_user_test() {
     )).user
   let assert [Some(first), Some(second)] = [member_user, dm_user]
   list.each([first, second], fn(author) {
-    should.equal(#(author.custom, author.flags, author.email_verified), #(
-      "s-string",
+    should.equal(#(author.bio, author.flags, author.email_verified), #(
+      Some("s-string"),
       2,
       Some(True),
     ))
@@ -707,7 +707,7 @@ pub fn a_members_and_a_dms_user_the_whole_public_user_test() {
         #("username", dynamic.string("maya")),
       ]),
     )
-  should.equal(#(bare.custom, bare.flags, bare.created_at), #("", 0, None))
+  should.equal(#(bare.bio, bare.flags, bare.created_at), #(None, 0, None))
 }
 
 fn bitwise_or(left: Int, right: Int) -> Int {
@@ -1309,10 +1309,21 @@ pub fn user_update_carries_the_bio_test() {
   let json = fixtures.load("user_update_event", "full")
   let payload = dispatch("USER_UPDATE", json)
   let assert envelope.UserUpdatedEvent(update) = payload
-  should.equal(update.custom, decoding.optional_string(json, "custom"))
-  let older = dispatch("USER_UPDATE", fixtures.without(json, "custom"))
-  let assert envelope.UserUpdatedEvent(older_update) = older
-  should.equal(older_update.custom, None)
+  should.equal(update.bio, Some("s-string"))
+  // A bio cleared comes as none.
+  let cleared =
+    dispatch("USER_UPDATE", fixtures.load("user_update_event", "nulls"))
+  let assert envelope.UserUpdatedEvent(cleared_update) = cleared
+  should.equal(cleared_update.bio, None)
+}
+
+pub fn a_users_bio_is_none_without_one_test() {
+  let bio = fn(variant) { user.from_json(fixtures.load("user", variant)).bio }
+  should.equal(#(bio("full"), bio("nulls")), #(Some("s-string"), None))
+  let own = fn(variant) {
+    user.user_me_from_json(fixtures.load("user_me", variant)).bio
+  }
+  should.equal(#(own("full"), own("nulls")), #(Some("s-string"), None))
 }
 
 pub fn user_update_carries_the_flags_and_badges_test() {

@@ -283,8 +283,8 @@ pub type UserUpdateEvent {
     alias: Option(String),
     avatar: Option(String),
     banner: Option(String),
-    /// The bio, empty when there's none. None from an API from before bios.
-    custom: Option(String),
+    /// The bio as it is now: none when there's none.
+    bio: Option(String),
     /// The flags and badges as they are now. None from an API that leaves
     /// them out.
     flags: Option(Int),
@@ -303,7 +303,7 @@ pub fn user_update_from_json(object: decoding.Object) -> UserUpdateEvent {
     alias: decoding.optional_string(object, "alias"),
     avatar: decoding.optional_string(object, "avatar"),
     banner: decoding.optional_string(object, "banner"),
-    custom: decoding.optional_string(object, "custom"),
+    bio: decoding.optional_string(object, "bio"),
     flags: decoding.optional_int(object, "flags"),
     badges: decoding.optional_int(object, "badges"),
     status_text: decoding.optional_string(object, "status_text"),

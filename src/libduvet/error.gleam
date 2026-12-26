@@ -55,7 +55,8 @@ pub type AuthFailure {
   )
 }
 
-/// The refusals end-to-end encryption, and an account's deletion, tell apart:
+/// The refusals end-to-end encryption, an account's deletion and a storage
+/// transfer tell apart:
 /// Dart's subtypes of `DuvetApiException`, by their status and the API's
 /// error. [Refused] is any other.
 pub type Refusal {
@@ -97,6 +98,10 @@ pub type Refusal {
   /// its leave statement (400), or holds no leaf of the session's device
   /// (403): `DuvetLeaveRefusedException`. Nothing was deleted.
   LeaveRefused(conversation_id: String)
+  /// The 413 to a storage transfer whose files don't fit in its target
+  /// (`create_my_transfer`, `create_space_transfer`), [missing_bytes] short
+  /// (`DuvetNotEnoughRoomException`). No transfer was made.
+  NotEnoughRoom(missing_bytes: Int)
 }
 
 /// A Space or a Team an [AccountOwnsPlaces] names (Dart's `OwnedPlace`).

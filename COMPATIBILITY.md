@@ -34,7 +34,8 @@ Dart throws; Gleam answers `Result(a, DuvetError)` ([`libduvet/error`](src/libdu
   `DeviceListChanged`, `DuvetCommitRefusedException` → `CommitRefused`,
   `DuvetAccountOwnsPlacesException` → `AccountOwnsPlaces` (`OwnedPlace`s),
   `DuvetStatementsNeededException` → `StatementsNeeded` and
-  `DuvetLeaveRefusedException` → `LeaveRefused`. Any other refusal is
+  `DuvetLeaveRefusedException` → `LeaveRefused`. So is a storage transfer's:
+  `DuvetNotEnoughRoomException` → `NotEnoughRoom`. Any other refusal is
   `Refused`. A `LeaveRefused` from a 403 is an `ApiError`, as Dart's exception
   isn't a `DuvetAuthException`.
 - `DuvetMalformedAnswerException` → `DuvetError.MalformedAnswer`, its `cause`
@@ -124,6 +125,9 @@ Gleam has no optional arguments (as of 1.19). Every named parameter that has a
 default in Dart is a required labelled argument here, with `None`, `False`, `0`
 or `[]` standing in for the default. Call sites spell them out.
 
+A `CreateTransferPayload` with no `attachment_ids` or `kinds` leaves them out of
+its document, which the API reads as Dart's empty list: none given.
+
 ## Models
 
 - A Dart record is a Gleam type: `banUser`'s `({SpaceBan ban, bool created})`
@@ -131,6 +135,9 @@ or `[]` standing in for the default. Call sites spell them out.
 - `DefaultStickerFormat` is a custom type (`Svg`, `Webp`, `Still`), and
   `DefaultStickerManifest.sticker(id)` and `DefaultStickerThemeFiles.of(dark:)`
   are `default_sticker.sticker` and `default_sticker.theme_file`.
+- `StorageTransferKind` is a custom type (`Image`, `Video`, `Audio`, `Other`),
+  and `StorageTransferFileStatus` the module
+  [`storage_transfer_file_status`](src/libduvet/model/storage_transfer_file_status.gleam).
 - `DateTime` → `gleam/time/timestamp.Timestamp`. Parsing keeps microseconds and
   drops finer precision, as Dart does; formatting matches
   `DateTime.toUtc().toIso8601String()` (three fractional digits when the
