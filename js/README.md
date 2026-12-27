@@ -43,7 +43,7 @@ A session's tokens are `client.token` and `client.sessionToken`; pass them to
 resends the request once. For a local server, say
 `new DuvetClient({ api: "localhost:8080", ws: "localhost:8081", secure: false })`.
 
-The methods are the Gleam package's in camelCase, 172 of them, documented in the types.
+The methods are the Gleam package's in camelCase, 175 of them, documented in the types.
 
 ## In a browser
 

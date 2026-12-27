@@ -25,6 +25,10 @@ pub const max_bio_length = 190
 /// trimmed, in characters counted as [max_bio_length]'s are.
 pub const max_status_text_length = 128
 
+/// How many colors a `user.MentionStyle` (`update_user`'s `mention_style`) has
+/// at most.
+pub const max_mention_colors = 6
+
 const voice_note = "voice-note"
 
 /// A voice note goes as the file voice-note.<format>, with the media type of

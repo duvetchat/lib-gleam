@@ -144,6 +144,23 @@ test("READY arrives decoded, with the raw frame beside it", async () => {
   }
 });
 
+test("a favourite added and one removed are events of their own", async () => {
+  const client = gateway();
+  const favourite = await Bun.file(join(fixtures, "favourite.full.json")).json();
+  const send = (s: number, type: string, data: unknown) =>
+    sockets[0]!.send(JSON.stringify({ event: "payload", op: 1, s, d: { type, data } }));
+  await client.connect();
+
+  const added = next(client, "event", (event) => event.tag === "FavouriteAddedEvent");
+  send(1, "FAVOURITE_ADD", favourite);
+  expect(await added).toMatchObject({
+    data: { kind: 2, target: "s-string", sticker: { attachmentId: favourite.sticker.attachment_id } },
+  });
+  const removed = next(client, "event", (event) => event.tag === "FavouriteRemovedEvent");
+  send(2, "FAVOURITE_REMOVE", { kind: 3, target: "ghost/wave" });
+  expect((await removed) as unknown).toEqual({ tag: "FavouriteRemovedEvent", data: { kind: 3, target: "ghost/wave" } });
+});
+
 test("an event the models can't read is reported, and the socket goes on", async () => {
   const client = gateway();
   await client.connect();

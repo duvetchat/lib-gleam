@@ -169,6 +169,10 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]] as con
 
     beforeAll(async () => {
       browser = await engine.launch();
+      // A browser's first page can take WebKit seconds on a busy machine, more than a test has.
+      const page = await browser.newPage();
+      await page.goto(`http://127.0.0.1:${site.port}/`);
+      await page.close();
     }, 60_000);
     afterAll(() => browser?.close());
 

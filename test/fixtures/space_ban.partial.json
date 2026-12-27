@@ -16,7 +16,11 @@
     "flags": 2,
     "badges": 2,
     "status_text": null,
-    "status_emoji": null
+    "status_emoji": null,
+    "mention_style": {
+      "colors": [],
+      "emoji": null
+    }
   },
   "reason": null,
   "banned_by": "10020202-0202-7002-8002-020202020202",

@@ -7,6 +7,10 @@
   "bio": null,
   "status_text": null,
   "status_emoji": null,
+  "mention_style": {
+    "colors": [],
+    "emoji": null
+  },
   "flags": 2,
   "badges": 2
 }

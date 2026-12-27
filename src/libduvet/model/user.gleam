@@ -1,7 +1,43 @@
+import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/time/timestamp.{type Timestamp}
 import libduvet/model/decoding
 import libduvet/model/user_status.{type UserStatus}
+
+/// How clients draw a user's `@mention`: what's behind their name, which each
+/// client draws in its own way, the name's color over it included.
+pub type MentionStyle {
+  MentionStyle(
+    /// One color for a solid background, and two or more for a gradient's
+    /// stops, in order and evenly spaced: `multipart.max_mention_colors` at
+    /// most, each `#rrggbb`.
+    colors: List(String),
+    /// The pattern over the background: a Unicode emoji or a custom emoji's
+    /// ID. None for none.
+    emoji: Option(String),
+  )
+}
+
+pub fn mention_style_from_json(object: decoding.Object) -> MentionStyle {
+  MentionStyle(
+    colors: decoding.string_list(object, "colors"),
+    emoji: decoding.optional_string(object, "emoji"),
+  )
+}
+
+pub fn mention_style_to_json(style: MentionStyle) -> json.Json {
+  json.object([
+    #("colors", json.array(style.colors, json.string)),
+    #("emoji", json.nullable(style.emoji, json.string)),
+  ])
+}
+
+/// The style in [object]'s `mention_style`, or none.
+@internal
+pub fn mention_style_of(object: decoding.Object) -> Option(MentionStyle) {
+  decoding.optional_object(object, "mention_style")
+  |> option_map(mention_style_from_json)
+}
 
 pub type GatewayUser {
   GatewayUser(
@@ -27,6 +63,10 @@ pub type GatewayUser {
     /// none, and from an API from before custom statuses.
     status_text: Option(String),
     status_emoji: Option(String),
+    /// How clients draw the user's `@mention`, none for the client's own look:
+    /// when they chose none, and from an API or a gateway from before mention
+    /// styles. A message's quote (`ReferencedMessage`) carries none.
+    mention_style: Option(MentionStyle),
     created_at: Timestamp,
     updated_at: Timestamp,
     deleted_at: Option(Timestamp),
@@ -50,6 +90,7 @@ pub fn from_json(object: decoding.Object) -> GatewayUser {
       |> option_map(user_status.from_int),
     status_text: decoding.optional_string(object, "status_text"),
     status_emoji: decoding.optional_string(object, "status_emoji"),
+    mention_style: mention_style_of(object),
     created_at: decoding.time(object, "created_at"),
     updated_at: decoding.time(object, "updated_at"),
     deleted_at: decoding.optional_time(object, "deleted_at"),
@@ -82,6 +123,9 @@ pub type UserMeResult {
     /// are.
     status_text: Option(String),
     status_emoji: Option(String),
+    /// How their `@mention` looks, as `GatewayUser`'s `mention_style` is: what
+    /// `methods.update_user` sets.
+    mention_style: Option(MentionStyle),
   )
 }
 
@@ -105,6 +149,7 @@ pub fn user_me_from_json(object: decoding.Object) -> UserMeResult {
       |> option_map(user_status.from_int),
     status_text: decoding.optional_string(object, "status_text"),
     status_emoji: decoding.optional_string(object, "status_emoji"),
+    mention_style: mention_style_of(object),
   )
 }
 

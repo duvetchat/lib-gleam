@@ -210,25 +210,25 @@ const quick = [
     "methods",
     "accept_friend_request accept_team_invite activate_my_bucket
     activate_space_bucket add_bot_to_space add_conversation_reaction
-    add_room_reaction assign_role_to_member ban_user cancel_my_transfer
-    cancel_space_transfer change_email clear_notification_level
-    create_application create_bot create_command create_dm create_emoji
-    create_group create_role create_room create_room_invite create_space
-    create_sticker create_team create_webhook deactivate_my_bucket
-    deactivate_space_bucket decline_team_invite default_sticker_url
-    delete_application delete_bot delete_command delete_direct_message
-    delete_emoji delete_message delete_push_registration delete_role
-    delete_room delete_room_overwrite delete_space delete_sticker
+    add_favourite add_room_reaction assign_role_to_member ban_user
+    cancel_my_transfer cancel_space_transfer change_email
+    clear_notification_level create_application create_bot create_command
+    create_dm create_emoji create_group create_role create_room
+    create_room_invite create_space create_sticker create_team create_webhook
+    deactivate_my_bucket deactivate_space_bucket decline_team_invite
+    default_sticker_url delete_application delete_bot delete_command
+    delete_direct_message delete_emoji delete_message delete_push_registration
+    delete_role delete_room delete_room_overwrite delete_space delete_sticker
     delete_team delete_webhook emoji_image_url fetch_default_sticker
     forget_space_commands forward_message get_bot_user get_call_history
     get_command get_conversation_message_thread get_conversation_pins
     get_conversations get_direct_message_by_id get_direct_messages
-    get_direct_messages_after get_friends get_invite get_mention_counts
-    get_message_by_id get_message_thread get_messages get_messages_after
-    get_my_attachments get_my_buckets get_my_storage_status get_my_transfer
-    get_my_transfer_files get_my_transfers get_notification_settings
-    get_pending_requests get_room_pins get_sent_requests
-    get_space_attachments get_space_bans get_space_buckets
+    get_direct_messages_after get_favourites get_friends get_invite
+    get_mention_counts get_message_by_id get_message_thread get_messages
+    get_messages_after get_my_attachments get_my_buckets get_my_storage_status
+    get_my_transfer get_my_transfer_files get_my_transfers
+    get_notification_settings get_pending_requests get_room_pins
+    get_sent_requests get_space_attachments get_space_bans get_space_buckets
     get_space_commands get_space_members get_space_storage_used
     get_space_transfer get_space_transfer_files get_space_transfers
     invite_to_team join_invite kick_member leave_conversation leave_space
@@ -237,17 +237,17 @@ const quick = [
     list_stickers list_team_members list_teams list_webhooks me
     overwrite_commands pin_conversation_message pin_room_message
     reject_friend_request remove_bot_from_space remove_conversation_reaction
-    remove_role_from_member remove_room_reaction remove_team_member
-    reset_bot_token reset_password reset_webhook_token resign_attachment
-    revoke_invite search_conversation_messages search_space_messages
-    send_conversation_recording send_conversation_typing send_friend_request
-    send_message send_recording_indicator send_typing_indicator
-    send_voice_note set_member_voice set_notification_level
-    set_push_registration set_status submit_modal transfer_space_ownership
-    transfer_team_ownership unban_user unfriend unpin_conversation_message
-    unpin_room_message update_application update_bot update_command
-    update_conversation update_emoji update_message update_role update_room
-    update_space update_sticker update_team update_user
+    remove_favourite remove_role_from_member remove_room_reaction
+    remove_team_member reset_bot_token reset_password reset_webhook_token
+    resign_attachment revoke_invite search_conversation_messages
+    search_space_messages send_conversation_recording send_conversation_typing
+    send_friend_request send_message send_recording_indicator
+    send_typing_indicator send_voice_note set_member_voice
+    set_notification_level set_push_registration set_status submit_modal
+    transfer_space_ownership transfer_team_ownership unban_user unfriend
+    unpin_conversation_message unpin_room_message update_application update_bot
+    update_command update_conversation update_emoji update_message update_role
+    update_room update_space update_sticker update_team update_user
     update_user_flags_badges update_webhook upload_profile_image
     upsert_room_overwrite use_command use_component verify_email",
   ),

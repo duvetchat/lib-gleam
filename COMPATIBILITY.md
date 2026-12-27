@@ -182,6 +182,9 @@ its document, which the API reads as Dart's empty list: none given.
 - `DefaultStickerFormat` is a custom type (`Svg`, `Webp`, `Still`), and
   `DefaultStickerManifest.sticker(id)` and `DefaultStickerThemeFiles.of(dark:)`
   are `default_sticker.sticker` and `default_sticker.theme_file`.
+- `FavouriteKind` is the module
+  [`favourite_kind`](src/libduvet/model/favourite_kind.gleam), as the API's
+  other numbered enums are modules of their own.
 - `StorageTransferKind` is a custom type (`Image`, `Video`, `Audio`, `Other`),
   and `StorageTransferFileStatus` the module
   [`storage_transfer_file_status`](src/libduvet/model/storage_transfer_file_status.gleam).

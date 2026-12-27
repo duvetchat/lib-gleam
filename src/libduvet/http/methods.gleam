@@ -19,6 +19,8 @@ import libduvet/model/conversation_type
 import libduvet/model/decoding
 import libduvet/model/default_sticker
 import libduvet/model/embed
+import libduvet/model/favourite
+import libduvet/model/favourite_kind.{type FavouriteKind}
 import libduvet/model/message
 import libduvet/model/message_type
 import libduvet/model/notification_level.{type NotificationLevel}
@@ -2622,6 +2624,12 @@ pub fn me(client: client.RestClient) -> Result(user.UserMeResult, DuvetError) {
 /// Unicode emoji, which it keeps fully qualified, or the ID of a custom emoji
 /// of a space the user is in. Anything else is a 400. An API from before
 /// custom statuses ignores both.
+///
+/// [mention_style] is how the user's `@mention` looks, sent whole, and
+/// [clear_mention_style] sends null, for each client's own look. The API takes
+/// 1 to `multipart.max_mention_colors` colors, each `#rrggbb`, and an emoji as
+/// [status_emoji] is, or none; anything else is a 400. An API from before
+/// mention styles ignores it.
 pub fn update_user(
   client: client.RestClient,
   username username: Option(String),
@@ -2634,6 +2642,8 @@ pub fn update_user(
   bio bio: Option(String),
   status_text status_text: Option(String),
   status_emoji status_emoji: Option(String),
+  mention_style mention_style: Option(user.MentionStyle),
+  clear_mention_style clear_mention_style: Bool,
 ) -> Result(user.UserMeResult, DuvetError) {
   let body =
     json_body(
@@ -2657,6 +2667,13 @@ pub fn update_user(
         optional_json_entry("bio", bio, json.string),
         optional_json_entry("status_text", status_text, json.string),
         optional_json_entry("status_emoji", status_emoji, json.string),
+        case mention_style, clear_mention_style {
+          Some(style), _ -> [
+            #("mention_style", user.mention_style_to_json(style)),
+          ]
+          None, True -> [#("mention_style", json.null())]
+          None, False -> []
+        },
       ]),
     )
   request_model(
@@ -2826,6 +2843,75 @@ pub fn clear_notification_level(
     core.NoBody,
     client_default_meta(client),
   )
+}
+
+// ---------------------------------------------------------------------------
+// Favourites (a bot gets 403 from all three)
+// ---------------------------------------------------------------------------
+
+/// The user's favourite emojis and stickers, all of them, in the order they
+/// added them. FAVOURITE_ADD and FAVOURITE_REMOVE keep the list current while
+/// a client is connected.
+pub fn get_favourites(
+  client: client.RestClient,
+) -> Result(List(favourite.Favourite), DuvetError) {
+  request_list(
+    client,
+    "GET",
+    "/api/users/@me/favourites",
+    "get favourites",
+    client_default_meta(client),
+    favourite.from_json,
+  )
+}
+
+/// Makes an emoji or a sticker a favourite of the user's: [target] names it as
+/// its [kind] says (see `favourite_kind`): a Unicode emoji (0) itself, a custom
+/// emoji (1) or a space's sticker (2) by its ID, a default sticker (3) by its
+/// `<pack>/<sticker>`. It has to be there (a 404 otherwise), and theirs to use:
+/// a custom emoji or a space's sticker of a space they aren't in is a 403. A
+/// user has 200 emojis and 100 stickers at most (a 400 past either), a deleted
+/// one counting until it's removed. One they have already is answered as it
+/// was. Every session of theirs gets FAVOURITE_ADD for a new one.
+pub fn add_favourite(
+  client: client.RestClient,
+  kind: FavouriteKind,
+  target: String,
+) -> Result(favourite.Favourite, DuvetError) {
+  request_model(
+    client,
+    "PUT",
+    favourite_path(kind, target),
+    "add favourite",
+    core.NoBody,
+    client_default_meta(client),
+    favourite.from_json,
+  )
+}
+
+/// Removes one of the user's favourites, whatever became of its emoji, its
+/// sticker or its space; one they don't have is left as it is. Every session
+/// of theirs gets FAVOURITE_REMOVE when they had it.
+pub fn remove_favourite(
+  client: client.RestClient,
+  kind: FavouriteKind,
+  target: String,
+) -> Result(Nil, DuvetError) {
+  request_void(
+    client,
+    "DELETE",
+    favourite_path(kind, target),
+    "remove favourite",
+    core.NoBody,
+    client_default_meta(client),
+  )
+}
+
+fn favourite_path(kind: FavouriteKind, target: String) -> String {
+  "/api/users/@me/favourites/"
+  <> int.to_string(favourite_kind.value(kind))
+  <> "/"
+  <> api_router.encode_component(target)
 }
 
 /// Makes [fid], the phone's Firebase Installation ID, the session's push
