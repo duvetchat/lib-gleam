@@ -5,9 +5,10 @@ Dart package's X.Y.Z has, so a version names the same features in both. What
 duvet_client hasn't released yet is under "Unreleased" here too, and gets its
 version when the Dart package does.
 
-## Unreleased
+## 4.1.0 – 2026-12-26
 
-What duvet_client has at 4.1.0. What's marked (4.0.0) it had at 4.0.0.
+What duvet_client has at 4.1.0. What's marked (4.0.0) it had at 4.0.0, which was
+never published on its own here, so it comes with this one.
 
 ### Breaking changes
 
