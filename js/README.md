@@ -11,7 +11,7 @@ are generated from the same source.
 From a GitHub release, not npm:
 
 ```sh
-bun add https://github.com/duvetchat/lib-gleam/releases/download/v3.3.0/libduvet-3.3.0.tgz
+bun add https://github.com/duvetchat/lib-gleam/releases/download/v4.1.0/libduvet-4.1.0.tgz
 ```
 
 ## Call the API
